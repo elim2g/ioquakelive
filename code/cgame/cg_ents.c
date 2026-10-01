@@ -859,20 +859,37 @@ static void CG_InterpolateEntityPosition(centity_t* cent) {
 
 /*
 ===============
+CG_ForceClientExtrapolation
+
+[QL] QL has no cg_smoothClients. A player that cannot be interpolated (no next
+snapshot) is always extrapolated linearly from the current snapshot, for at most
+one server frame, then held. The locally predicted / followed client is excluded.
+Inlined into CG_CalcEntityLerpPositions in the binary. Address: 0x10018190.
+
+sv_fps is the client's own ROM cvar, not the remote server's (it is not
+CVAR_SYSTEMINFO), so against a real QL server this is always 1000 / 40.
+===============
+*/
+static void CG_ForceClientExtrapolation(centity_t* cent) {
+    if (cent->currentState.number >= MAX_CLIENTS) {
+        return;
+    }
+    if (cent->currentState.clientNum == cg.predictedPlayerState.clientNum) {
+        return;
+    }
+
+    cent->currentState.pos.trType = TR_LINEAR_STOP;
+    cent->currentState.pos.trTime = cg.snap->serverTime;
+    cent->currentState.pos.trDuration = (int)(1000.0 / cg_svFps.integer);
+}
+
+/*
+===============
 CG_CalcEntityLerpPositions
 
 ===============
 */
 static void CG_CalcEntityLerpPositions(centity_t* cent) {
-    // if this player does not want to see extrapolated players
-    if (!cg_smoothClients.integer) {
-        // make sure the clients use TR_INTERPOLATE
-        if (cent->currentState.number < MAX_CLIENTS) {
-            cent->currentState.pos.trType = TR_INTERPOLATE;
-            cent->nextState.pos.trType = TR_INTERPOLATE;
-        }
-    }
-
     if (cent->interpolate && cent->currentState.pos.trType == TR_INTERPOLATE) {
         CG_InterpolateEntityPosition(cent);
         return;
@@ -885,6 +902,8 @@ static void CG_CalcEntityLerpPositions(centity_t* cent) {
         CG_InterpolateEntityPosition(cent);
         return;
     }
+
+    CG_ForceClientExtrapolation(cent);
 
     // just use the current frame and evaluate as best we can
     BG_EvaluateTrajectory(&cent->currentState.pos, cg.time, cent->lerpOrigin);
