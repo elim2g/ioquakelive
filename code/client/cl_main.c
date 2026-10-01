@@ -94,8 +94,6 @@ cvar_t* cl_inGameVideo;
 
 cvar_t* cl_serverStatusResendTime;
 
-cvar_t* cl_lanForcePackets;
-
 cvar_t* cl_consoleKeys;
 
 cvar_t* cl_rate;
@@ -2894,8 +2892,6 @@ void CL_Init(void) {
     cl_motdString = Cvar_Get("cl_motdString", "", CVAR_ROM);
 
     Cvar_Get("cl_maxPing", "800", CVAR_ARCHIVE);
-
-    cl_lanForcePackets = Cvar_Get("cl_lanForcePackets", "1", CVAR_ARCHIVE);
 
     // ~ and `, as keys and characters
     cl_consoleKeys = Cvar_Get("cl_consoleKeys", "~ ` 0x7e 0x60", CVAR_ARCHIVE);
