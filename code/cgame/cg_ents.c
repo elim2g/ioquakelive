@@ -824,6 +824,74 @@ void CG_AdjustPositionForMover(const vec3_t in, int moverNum, int fromTime, int 
 }
 
 /*
+===============
+CG_ApplyProjectileNudge
+
+[QL] Draws missiles ahead of cg.time to hide latency, clipped so they never appear
+through geometry or players. Expects lerpOrigin/lerpAngles to already hold the
+cg.time position. Inlined into CG_CalcEntityLerpPositions in the binary.
+Address: 0x10018190.
+
+- Own missiles (s.otherEntityNum is the owner): one server frame ahead.
+- Other players' missiles, except grenades and prox mines: cg_projectileNudge
+  msec, or the snapshot ping clamped to 0..80 with cg_autoProjectileNudge, plus
+  one server frame.
+- The grappling hook is never nudged.
+
+The binary reuses lastProjectileNudge whenever it is set and differs from the
+current ping, so the first non-zero auto-nudge value sticks until the next
+CG_Init. Reproduced as-is; it reads like smoothing that compiled into a latch.
+===============
+*/
+static void CG_ApplyProjectileNudge(centity_t* cent) {
+    const entityState_t* s = &cent->currentState;
+    vec3_t start;
+    trace_t tr;
+    int nudge;
+
+    if (s->eType != ET_MISSILE || s->weapon == WP_GRAPPLING_HOOK) {
+        return;
+    }
+
+    if (s->otherEntityNum == cg.clientNum) {
+        nudge = (int)(1000.0 / cg_svFps.integer);
+    } else if (s->weapon == WP_GRENADE_LAUNCHER || s->weapon == WP_PROX_LAUNCHER) {
+        return;
+    } else {
+        if (cg_autoProjectileNudge.integer) {
+            nudge = cg.snap->ping;
+            if (cg.lastProjectileNudge && cg.lastProjectileNudge != nudge) {
+                nudge = cg.lastProjectileNudge;
+            }
+            if (nudge > 80) {
+                nudge = 80;
+            } else if (nudge < 0) {
+                nudge = 0;
+            }
+        } else {
+            nudge = cg_projectileNudge.integer;
+        }
+        cg.lastProjectileNudge = nudge;
+        nudge -= (int)(-1000.0 / cg_svFps.integer);
+    }
+
+    if (!nudge) {
+        return;
+    }
+
+    VectorCopy(cent->lerpOrigin, start);
+    BG_EvaluateTrajectory(&s->pos, cg.time + nudge, cent->lerpOrigin);
+    BG_EvaluateTrajectory(&s->apos, cg.time + nudge, cent->lerpAngles);
+
+    CG_Trace(&tr, start, vec3_origin, vec3_origin, cent->lerpOrigin, s->number, MASK_SHOT);
+    if (tr.fraction < 1.0f) {
+        cent->lerpOrigin[0] = start[0] + tr.fraction * (cent->lerpOrigin[0] - start[0]);
+        cent->lerpOrigin[1] = start[1] + tr.fraction * (cent->lerpOrigin[1] - start[1]);
+        cent->lerpOrigin[2] = start[2] + tr.fraction * (cent->lerpOrigin[2] - start[2]);
+    }
+}
+
+/*
 =============================
 CG_InterpolateEntityPosition
 =============================
@@ -908,6 +976,8 @@ static void CG_CalcEntityLerpPositions(centity_t* cent) {
     // just use the current frame and evaluate as best we can
     BG_EvaluateTrajectory(&cent->currentState.pos, cg.time, cent->lerpOrigin);
     BG_EvaluateTrajectory(&cent->currentState.apos, cg.time, cent->lerpAngles);
+
+    CG_ApplyProjectileNudge(cent);
 
     // adjust for riding a mover if it wasn't rolled into the predicted
     // player state

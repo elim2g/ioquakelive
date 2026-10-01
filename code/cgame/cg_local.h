@@ -960,6 +960,10 @@ typedef struct {
     // CG_SetKeyCatcher sets it to 1 if 0; CG_ClearKeyCatcher sets it to 0 if nonzero.
     int keyCatcherActive;
 
+    // [QL] last projectile nudge base (global 0x10abaadc, inside the CG_Init memset of cg).
+    // Written by CG_ApplyProjectileNudge; latches the first non-zero auto-nudge ping.
+    int lastProjectileNudge;
+
 } cg_t;
 
 // all of the model, shader, and sound references that are
@@ -1623,6 +1627,8 @@ extern vmCvar_t cg_debugAnim;
 extern vmCvar_t cg_debugEvents;
 extern vmCvar_t cg_railTrailTime;
 extern vmCvar_t cg_errorDecay;
+extern vmCvar_t cg_projectileNudge;
+extern vmCvar_t cg_autoProjectileNudge;
 extern vmCvar_t cg_nopredict;
 extern vmCvar_t cg_noPlayerAnims;
 extern vmCvar_t cg_showmiss;
