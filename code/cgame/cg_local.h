@@ -1659,7 +1659,8 @@ extern vmCvar_t cg_teamChatsOnly;
 extern vmCvar_t cg_complaintWarning;
 
 extern vmCvar_t cg_scorePlum;
-extern vmCvar_t cg_smoothClients;
+// [QL] cg_smoothClients removed - not in QL binary (see CG_ForceClientExtrapolation)
+extern vmCvar_t cg_svFps;
 // pmove_fixed / pmove_msec removed - not in QL binary
 extern vmCvar_t cg_cameraOrbit;
 extern vmCvar_t cg_cameraOrbitDelay;
