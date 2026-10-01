@@ -2823,8 +2823,10 @@ void CL_Init(void) {
     cl_pitchspeed = Cvar_Get("cl_pitchspeed", "140", CVAR_ARCHIVE);
     cl_anglespeedkey = Cvar_Get("cl_anglespeedkey", "1.5", 0);
 
-    cl_maxpackets = Cvar_Get("cl_maxpackets", "30", CVAR_ARCHIVE);
-    cl_packetdup = Cvar_Get("cl_packetdup", "1", CVAR_ARCHIVE);
+    // [QL] quakelive_steam.exe registers cl_maxpackets as "125" CVAR_CHEAT, which is how
+    // QL pins it; CL_ReadyToSendPacket keeps the 15..125 clamp. Address: 0x4bc82b.
+    cl_maxpackets = Cvar_Get("cl_maxpackets", "125", CVAR_CHEAT);
+    cl_packetdup = Cvar_Get("cl_packetdup", "1", CVAR_ARCHIVE | CVAR_USERSAVE);  // [QL] binary flags 0x80001
 
     cl_run = Cvar_Get("cl_run", "1", CVAR_ARCHIVE);
     cl_sensitivity = Cvar_Get("sensitivity", "5", CVAR_ARCHIVE);
