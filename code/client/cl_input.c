@@ -772,7 +772,8 @@ qboolean CL_ReadyToSendPacket(void) {
     }
 
     // send every frame for LAN
-    if (cl_lanForcePackets->integer && Sys_IsLANAddress(clc.netchan.remoteAddress)) {
+    // [QL] unconditional, as in id's Q3; QL has no cl_lanForcePackets
+    if (Sys_IsLANAddress(clc.netchan.remoteAddress)) {
         return qtrue;
     }
 
