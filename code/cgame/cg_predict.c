@@ -706,7 +706,7 @@ void CG_PredictPlayerState(void) {
                 len = VectorLength(delta);
                 if (len > 0.1) {
                     if (cg_showmiss.integer) {
-                        CG_Printf("Prediction miss: %f\n", len);
+                        CG_Printf(" Prediction miss: %f { %f %f %f }\n", len, delta[0], delta[1], delta[2]);  // [QL] binary format
                     }
                     if (cg_errorDecay.integer) {
                         int t;
@@ -718,7 +718,7 @@ void CG_PredictPlayerState(void) {
                             f = 0;
                         }
                         if (f > 0 && cg_showmiss.integer) {
-                            CG_Printf("Double prediction decay: %f\n", f);
+                            CG_Printf("Double prediction decay: %.3f\n", f);  // [QL] binary format
                         }
                         VectorScale(cg.predictedError, f, cg.predictedError);
                     } else {
