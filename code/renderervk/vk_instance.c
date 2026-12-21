@@ -114,12 +114,8 @@ static VkResult vk_try_create_instance(const char** in_extensions, uint32_t in_n
     info.ppEnabledExtensionNames = extensions;
 
     if (in_validation) {
-        if (vk_instance_has_layer(validationLayer)) {
-            info.enabledLayerCount   = 1;
-            info.ppEnabledLayerNames = &validationLayer;
-        } else {
-            ri.Printf(PRINT_WARNING, "r_vkValidation is set but %s is not installed\n", validationLayer);
-        }
+        info.enabledLayerCount   = 1;
+        info.ppEnabledLayerNames = &validationLayer;
     }
 
     result = vkCreateInstance(&info, NULL, out_instance);
@@ -206,20 +202,26 @@ qboolean vk_probe(void) {
 
 void vk_create_instance(const char** in_surfaceExtensions, uint32_t in_numSurfaceExtensions) {
     VkResult result;
+    qboolean validation;
 
     r_vkValidation = ri.Cvar_Get("r_vkValidation", "0", CVAR_ARCHIVE | CVAR_LATCH);
     ri.Cvar_SetDescription(r_vkValidation, "Enable the Vulkan validation layer (needs the Vulkan SDK). For development.");
 
     s_validationErrors = 0;
 
-    result = vk_try_create_instance(in_surfaceExtensions, in_numSurfaceExtensions, r_vkValidation->integer != 0, &vk.instance);
+    validation = r_vkValidation->integer && vk_instance_has_layer("VK_LAYER_KHRONOS_validation");
+    if (r_vkValidation->integer && !validation) {
+        ri.Printf(PRINT_WARNING, "r_vkValidation is set but VK_LAYER_KHRONOS_validation is not installed\n");
+    }
+
+    result = vk_try_create_instance(in_surfaceExtensions, in_numSurfaceExtensions, validation, &vk.instance);
     if (result != VK_SUCCESS) {
         ri.Error(ERR_FATAL, "Vulkan: couldn't create an instance: %s", vk_result_string(result));
     }
 
     volkLoadInstanceOnly(vk.instance);
 
-    if (r_vkValidation->integer && vkCreateDebugUtilsMessengerEXT) {
+    if (validation && vkCreateDebugUtilsMessengerEXT) {
         VkDebugUtilsMessengerCreateInfoEXT info = {0};
 
         info.sType           = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
