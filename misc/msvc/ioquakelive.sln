@@ -41,6 +41,11 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libvorbisfile", "libvorbisf
 		{AFF27A26-C088-444B-BC2A-0BA94A02AFA7} = {AFF27A26-C088-444B-BC2A-0BA94A02AFA7}
 	EndProjectSection
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "vulkan", "vulkan.vcxproj", "{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}"
+	ProjectSection(ProjectDependencies) = postProject
+		{81CE8DAF-EBB2-4761-8E45-B71ABCCA8C68} = {81CE8DAF-EBB2-4761-8E45-B71ABCCA8C68}
+	EndProjectSection
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Win32 = Debug|Win32
@@ -129,6 +134,14 @@ Global
 		{CEBDE98B-A6AA-46E6-BC79-FAAF823DB9EC}.Release|Win32.Build.0 = Release|Win32
 		{CEBDE98B-A6AA-46E6-BC79-FAAF823DB9EC}.Release|x64.ActiveCfg = Release|x64
 		{CEBDE98B-A6AA-46E6-BC79-FAAF823DB9EC}.Release|x64.Build.0 = Release|x64
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Debug|Win32.ActiveCfg = Debug|Win32
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Debug|Win32.Build.0 = Debug|Win32
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Debug|x64.ActiveCfg = Debug|x64
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Debug|x64.Build.0 = Debug|x64
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Release|Win32.ActiveCfg = Release|Win32
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Release|Win32.Build.0 = Release|Win32
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Release|x64.ActiveCfg = Release|x64
+		{6B1E4F3A-2C7D-4E8B-9A15-3D7F0C2B8E41}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

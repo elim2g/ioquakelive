@@ -37,6 +37,9 @@ endif
 ifndef BUILD_RENDERER_OPENGL2
   BUILD_RENDERER_OPENGL2=
 endif
+ifndef BUILD_RENDERER_VULKAN
+  BUILD_RENDERER_VULKAN=
+endif
 
 #############################################################################
 #
@@ -237,6 +240,9 @@ CDIR=$(MOUNT_DIR)/client
 SDIR=$(MOUNT_DIR)/server
 RCOMMONDIR=$(MOUNT_DIR)/renderercommon
 RGL2DIR=$(MOUNT_DIR)/renderergl2
+RVKDIR=$(MOUNT_DIR)/renderervk
+VOLKDIR=$(MOUNT_DIR)/volk
+RVK_CFLAGS=-I$(MOUNT_DIR)/Vulkan-Headers/include -I$(VOLKDIR) -I$(MOUNT_DIR)/VulkanMemoryAllocator/include
 CMDIR=$(MOUNT_DIR)/qcommon
 SDLDIR=$(MOUNT_DIR)/sdl
 SYSDIR=$(MOUNT_DIR)/sys
@@ -1083,6 +1089,9 @@ ifneq ($(BUILD_CLIENT),0)
     ifneq ($(BUILD_RENDERER_OPENGL2),0)
       TARGETS += $(B)/opengl2$(SHLIBNAME)
     endif
+    ifneq ($(BUILD_RENDERER_VULKAN),0)
+      TARGETS += $(B)/vulkan$(SHLIBNAME)
+    endif
   else
     ifneq ($(BUILD_RENDERER_OPENGL2),0)
       TARGETS += $(B)/$(CLIENTBIN)_opengl2$(FULLBINEXT)
@@ -1282,6 +1291,17 @@ $(echo_cmd) "REF_CC $<"
 $(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(OPTIMIZE) -o $@ -c $<
 endef
 
+define DO_RVK_CC
+$(echo_cmd) "RVK_CC $<"
+$(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(RVK_CFLAGS) $(OPTIMIZE) -o $@ -c $<
+endef
+
+# VMA is the one C++ unit; drop the C-only warnings CFLAGS carries
+define DO_RVK_CXX
+$(echo_cmd) "RVK_CXX $<"
+$(Q)$(CXX) $(SHLIBCFLAGS) $(filter-out -Wimplicit -Wstrict-prototypes -Wdeclaration-after-statement -Wmissing-prototypes -std=%,$(CFLAGS)) $(RVK_CFLAGS) $(OPTIMIZE) -std=c++14 -o $@ -c $<
+endef
+
 define DO_REF_STR
 $(echo_cmd) "REF_STR $<"
 $(Q)rm -f $@
@@ -1477,6 +1497,7 @@ makedirs:
 	@$(MKDIR) $(B)/client/vorbis
 	@$(MKDIR) $(B)/renderergl2
 	@$(MKDIR) $(B)/renderergl2/glsl
+	@$(MKDIR) $(B)/renderervk
 	@$(MKDIR) $(B)/tools
 	@$(MKDIR) $(B)/ded
 	@$(MKDIR) $(B)/$(BASEGAME)/cgame
@@ -1709,6 +1730,19 @@ ifneq ($(USE_RENDERER_DLOPEN), 0)
     $(B)/renderergl2/q_math.o \
     $(B)/renderergl2/tr_subs.o
 endif
+
+Q3RVKOBJ = \
+  $(B)/renderervk/vk_bootstrap.o \
+  $(B)/renderervk/vk_device.o \
+  $(B)/renderervk/vk_frame.o \
+  $(B)/renderervk/vk_instance.o \
+  $(B)/renderervk/vk_swapchain.o \
+  $(B)/renderervk/vk_vma.o \
+  $(B)/renderervk/volk.o \
+  $(B)/renderervk/sdl_vkimp.o \
+  $(B)/renderervk/q_shared.o \
+  $(B)/renderervk/q_math.o \
+  $(B)/renderervk/tr_subs.o
 
 ifneq ($(USE_INTERNAL_JPEG),0)
   JPGOBJ = \
@@ -1982,6 +2016,11 @@ $(B)/$(CLIENTBIN)$(FULLBINEXT): $(Q3OBJ) $(LIBSDLMAIN)
 $(B)/opengl2$(SHLIBNAME): $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ)
 	$(echo_cmd) "LD $@"
 	$(Q)$(CC) $(CFLAGS) $(SHLIBLDFLAGS) -o $@ $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ) \
+		$(THREAD_LIBS) $(LIBSDLMAIN) $(RENDERER_LIBS) $(LIBS)
+# linked by the C++ driver for VMA's runtime
+$(B)/vulkan$(SHLIBNAME): $(Q3RVKOBJ)
+	$(echo_cmd) "LD $@"
+	$(Q)$(CXX) $(CFLAGS) $(SHLIBLDFLAGS) -o $@ $(Q3RVKOBJ) \
 		$(THREAD_LIBS) $(LIBSDLMAIN) $(RENDERER_LIBS) $(LIBS)
 else
 $(B)/$(CLIENTBIN)_opengl2$(FULLBINEXT): $(Q3OBJ) $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ) $(LIBSDLMAIN)
@@ -2339,6 +2378,21 @@ $(B)/renderergl2/%.o: $(RCOMMONDIR)/%.c
 $(B)/renderergl2/%.o: $(RGL2DIR)/%.c
 	$(DO_REF_CC)
 
+$(B)/renderervk/%.o: $(CMDIR)/%.c
+	$(DO_RVK_CC)
+
+$(B)/renderervk/%.o: $(SDLDIR)/%.c
+	$(DO_RVK_CC)
+
+$(B)/renderervk/%.o: $(VOLKDIR)/%.c
+	$(DO_RVK_CC)
+
+$(B)/renderervk/%.o: $(RVKDIR)/%.c
+	$(DO_RVK_CC)
+
+$(B)/renderervk/%.o: $(RVKDIR)/%.cpp
+	$(DO_RVK_CXX)
+
 
 $(B)/ded/%.o: $(SDIR)/%.c
 	$(DO_DED_CC)
@@ -2415,7 +2469,7 @@ $(B)/$(CLIENTBIN)-config.json: $(WEBDIR)/client-config.json
 # MISC
 #############################################################################
 
-OBJ = $(Q3OBJ) $(Q3R2OBJ) $(Q3DOBJ) $(JPGOBJ) \
+OBJ = $(Q3OBJ) $(Q3R2OBJ) $(Q3RVKOBJ) $(Q3DOBJ) $(JPGOBJ) \
   $(Q3GOBJ) $(Q3CGOBJ) $(Q3UIOBJ)
 STRINGOBJ = $(Q3R2STRINGOBJ)
 
@@ -2433,6 +2487,9 @@ ifneq ($(BUILD_CLIENT),0)
 	$(INSTALL) $(STRIP_FLAG) -m 0755 $(BR)/$(CLIENTBIN)$(FULLBINEXT) $(COPYBINDIR)/$(CLIENTBIN)$(FULLBINEXT)
     ifneq ($(BUILD_RENDERER_OPENGL2),0)
 	$(INSTALL) $(STRIP_FLAG) -m 0755 $(BR)/opengl2$(SHLIBNAME) $(COPYBINDIR)/opengl2$(SHLIBNAME)
+    endif
+    ifneq ($(BUILD_RENDERER_VULKAN),0)
+	$(INSTALL) $(STRIP_FLAG) -m 0755 $(BR)/vulkan$(SHLIBNAME) $(COPYBINDIR)/vulkan$(SHLIBNAME)
     endif
   else
     ifneq ($(BUILD_RENDERER_OPENGL2),0)
