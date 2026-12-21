@@ -1296,10 +1296,10 @@ $(echo_cmd) "RVK_CC $<"
 $(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(RVK_CFLAGS) $(OPTIMIZE) -o $@ -c $<
 endef
 
-# VMA is the one C++ unit; drop the C-only warnings CFLAGS carries
+# VMA is the one C++ unit; it needs C++17 for aligned_alloc. Drop the C-only warnings CFLAGS carries
 define DO_RVK_CXX
 $(echo_cmd) "RVK_CXX $<"
-$(Q)$(CXX) $(SHLIBCFLAGS) $(filter-out -Wimplicit -Wstrict-prototypes -Wdeclaration-after-statement -Wmissing-prototypes -std=%,$(CFLAGS)) $(RVK_CFLAGS) $(OPTIMIZE) -std=c++14 -o $@ -c $<
+$(Q)$(CXX) $(SHLIBCFLAGS) $(filter-out -Wimplicit -Wstrict-prototypes -Wdeclaration-after-statement -Wmissing-prototypes -std=%,$(CFLAGS)) $(RVK_CFLAGS) $(OPTIMIZE) -std=c++17 -o $@ -c $<
 endef
 
 define DO_REF_STR

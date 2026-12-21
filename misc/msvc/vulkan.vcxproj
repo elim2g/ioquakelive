@@ -114,6 +114,7 @@
     <!-- Third-party: their own warning levels are not ours to fix -->
     <ClCompile Include="..\..\code\renderervk\vk_vma.cpp">
       <CompileAs>CompileAsCpp</CompileAs>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="..\..\code\volk\volk.c">
