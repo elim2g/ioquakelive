@@ -2417,36 +2417,63 @@ int CL_ScaledMilliseconds(void) {
     return Sys_Milliseconds() * com_timescale->value;
 }
 
+#ifdef USE_RENDERER_DLOPEN
+/*
+============
+CL_LoadRenderer
+
+Loads the named renderer library and returns its export table, or NULL with
+the reason printed. A renderer's GetRefAPI returns NULL itself when this
+machine can't run it, e.g. a Vulkan renderer finding no usable device.
+============
+*/
+static refexport_t* CL_LoadRenderer(const char* name, refimport_t* rimp) {
+    char dllName[MAX_OSPATH];
+    GetRefAPI_t GetRefAPI;
+    refexport_t* ret;
+
+    Com_sprintf(dllName, sizeof(dllName), "%s" ARCH_STRING DLL_EXT, name);
+
+    rendererLib = Sys_LoadDll(dllName, qfalse);
+    if (!rendererLib) {
+        Com_Printf(S_COLOR_YELLOW "Couldn't load renderer %s: %s\n", dllName, Sys_LibraryError());
+        return NULL;
+    }
+
+    GetRefAPI = Sys_LoadFunction(rendererLib, "GetRefAPI");
+    if (!GetRefAPI) {
+        Com_Printf(S_COLOR_YELLOW "Renderer %s has no GetRefAPI: %s\n", dllName, Sys_LibraryError());
+        Sys_UnloadLibrary(rendererLib);
+        rendererLib = NULL;
+        return NULL;
+    }
+
+    ret = GetRefAPI(REF_API_VERSION, rimp);
+    if (!ret) {
+        Com_Printf(S_COLOR_YELLOW "Renderer \"%s\" can't run on this system\n", name);
+        Sys_UnloadLibrary(rendererLib);
+        rendererLib = NULL;
+        return NULL;
+    }
+
+    return ret;
+}
+#endif
+
 /*
 ============
 CL_InitRef
+
+If the renderer named by cl_renderer can't be loaded or can't run here, the
+default renderer is loaded instead. cl_renderer keeps the player's choice, so
+it is tried again on the next start (after a driver update, for example).
 ============
 */
 void CL_InitRef(void) {
     refimport_t ri;
     refexport_t* ret;
-#ifdef USE_RENDERER_DLOPEN
-    GetRefAPI_t GetRefAPI;
-    char dllName[MAX_OSPATH];
-#endif
 
     Com_Printf("----- Initializing Renderer ----\n");
-
-#ifdef USE_RENDERER_DLOPEN
-    cl_renderer = Cvar_Get("cl_renderer", "opengl2", CVAR_ARCHIVE | CVAR_LATCH);
-
-    Com_sprintf(dllName, sizeof(dllName), "%s" ARCH_STRING DLL_EXT, cl_renderer->string);
-
-    if (!(rendererLib = Sys_LoadDll(dllName, qfalse)) && strcmp(cl_renderer->string, cl_renderer->resetString)) {
-        Com_Printf("failed:\n\"%s\"\n", Sys_LibraryError());
-        Com_Error(ERR_FATAL, "Failed to load renderer");
-    }
-
-    GetRefAPI = Sys_LoadFunction(rendererLib, "GetRefAPI");
-    if (!GetRefAPI) {
-        Com_Error(ERR_FATAL, "Can't load symbol GetRefAPI: '%s'", Sys_LibraryError());
-    }
-#endif
 
     ri.Cmd_AddCommand = Cmd_AddCommand;
     ri.Cmd_RemoveCommand = Cmd_RemoveCommand;
@@ -2502,7 +2529,17 @@ void CL_InitRef(void) {
     ri.Sys_GLimpInit = Sys_GLimpInit;
     ri.Sys_LowPhysicalMemory = Sys_LowPhysicalMemory;
 
+#ifdef USE_RENDERER_DLOPEN
+    cl_renderer = Cvar_Get("cl_renderer", "opengl2", CVAR_ARCHIVE | CVAR_LATCH);
+
+    ret = CL_LoadRenderer(cl_renderer->string, &ri);
+    if (!ret && Q_stricmp(cl_renderer->string, cl_renderer->resetString)) {
+        Com_Printf(S_COLOR_YELLOW "Falling back to the \"%s\" renderer\n", cl_renderer->resetString);
+        ret = CL_LoadRenderer(cl_renderer->resetString, &ri);
+    }
+#else
     ret = GetRefAPI(REF_API_VERSION, &ri);
+#endif
 
 #if defined __USEA3D && defined __A3D_GEOM
     hA3Dg_ExportRenderGeom(ret);
