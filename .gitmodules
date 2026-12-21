@@ -22,3 +22,12 @@
 	path = code/opusfile
 	url = https://github.com/xiph/opusfile.git
 	shallow = true
+[submodule "code/Vulkan-Headers"]
+	path = code/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers.git
+[submodule "code/volk"]
+	path = code/volk
+	url = https://github.com/zeux/volk.git
+[submodule "code/VulkanMemoryAllocator"]
+	path = code/VulkanMemoryAllocator
+	url = https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
