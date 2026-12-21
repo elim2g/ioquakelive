@@ -140,7 +140,14 @@ static void RE_BeginRegistration(glconfig_t* out_config) {
 
 /* Map changes pass qfalse and keep the window, device and swapchain. */
 static void RE_Shutdown(qboolean destroyWindow) {
-    if (!destroyWindow || !s_deviceReady) {
+    if (!s_deviceReady) {
+        return;
+    }
+
+    // an error can longjmp out mid-frame; finish that frame before anything is freed
+    vk_discard_frame();
+
+    if (!destroyWindow) {
         return;
     }
 

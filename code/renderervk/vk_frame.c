@@ -93,6 +93,37 @@ static void vk_image_barrier(VkCommandBuffer in_cmd, VkImage in_image, VkImageLa
 
 
 
+/* Resets the slot's commands and starts recording a cleared colour attachment into the acquired image. */
+static void vk_record_frame_start(vkFrame_t* in_frame, const float in_clearColor[4]) {
+    VkCommandBufferBeginInfo  beginInfo = {0};
+    VkRenderingAttachmentInfo color = {0};
+    VkRenderingInfo           rendering = {0};
+
+    VK_CHECK(vkResetCommandPool(vk.device, in_frame->commandPool, 0));
+
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    VK_CHECK(vkBeginCommandBuffer(in_frame->commandBuffer, &beginInfo));
+
+    vk_image_barrier(in_frame->commandBuffer, vk.swapchainImages[vk.imageIndex], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = vk.swapchainViews[vk.imageIndex];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+    Com_Memcpy(color.clearValue.color.float32, in_clearColor, sizeof(float) * 4);
+
+    rendering.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea.extent    = vk.swapchainExtent;
+    rendering.layerCount           = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments    = &color;
+    vkCmdBeginRendering(in_frame->commandBuffer, &rendering);
+}
+
+
+
 /*
  * Waits for this slot's previous frame, acquires a swapchain image and
  * starts recording into it with a clear. Leaves vk.frameStarted false when
@@ -100,13 +131,10 @@ static void vk_image_barrier(VkCommandBuffer in_cmd, VkImage in_image, VkImageLa
  * the caller recreates the swapchain and tries again next frame.
  */
 void vk_begin_frame(const float in_clearColor[4]) {
-    vkFrame_t*                frame;
-    VkCommandBufferBeginInfo  beginInfo = {0};
-    VkRenderingAttachmentInfo color = {0};
-    VkRenderingInfo           rendering = {0};
-    VkResult                  result;
+    vkFrame_t* frame;
+    VkResult   result;
 
-    vk.frameStarted = qfalse;
+    vk_discard_frame();
 
     if (!vk.swapchain || vk.swapchainStale) {
         return;
@@ -127,31 +155,29 @@ void vk_begin_frame(const float in_clearColor[4]) {
         ri.Error(ERR_FATAL, "vkAcquireNextImageKHR failed: %s", vk_result_string(result));
     }
 
-    // reset only once an image is certain, or a skipped frame would leave the fence unsignalled forever
-    VK_CHECK(vkResetFences(vk.device, 1, &frame->inFlight));
-    VK_CHECK(vkResetCommandPool(vk.device, frame->commandPool, 0));
-
-    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    VK_CHECK(vkBeginCommandBuffer(frame->commandBuffer, &beginInfo));
-
-    vk_image_barrier(frame->commandBuffer, vk.swapchainImages[vk.imageIndex], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-
-    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    color.imageView   = vk.swapchainViews[vk.imageIndex];
-    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-    color.loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
-    Com_Memcpy(color.clearValue.color.float32, in_clearColor, sizeof(float) * 4);
-
-    rendering.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea.extent    = vk.swapchainExtent;
-    rendering.layerCount           = 1;
-    rendering.colorAttachmentCount = 1;
-    rendering.pColorAttachments    = &color;
-    vkCmdBeginRendering(frame->commandBuffer, &rendering);
-
+    vk_record_frame_start(frame, in_clearColor);
     vk.frameStarted = qtrue;
+}
+
+
+
+/*
+ * Finishes a frame that was started but never ended, such as one a
+ * Com_Error longjmp left. What it recorded may reference resources the
+ * error path frees, so it is thrown away; the acquired image is presented
+ * cleared to black, which hands it back to the swapchain.
+ */
+void vk_discard_frame(void) {
+    static const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+
+    if (!vk.frameStarted) {
+        return;
+    }
+
+    vk.frameStarted = qfalse;  // a failure below must not lead back here
+    vk_record_frame_start(&vk.frames[vk.frameIndex], black);
+    vk.frameStarted = qtrue;
+    vk_end_frame();
 }
 
 
@@ -186,6 +212,9 @@ void vk_end_frame(void) {
     signalInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
     signalInfo.semaphore = vk.renderFinished[vk.imageIndex];
     signalInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+    // reset only now: a frame abandoned before this point must leave the fence signalled
+    VK_CHECK(vkResetFences(vk.device, 1, &frame->inFlight));
 
     submit.sType                    = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     submit.waitSemaphoreInfoCount   = 1;

@@ -83,6 +83,7 @@ void vk_create_frames(int in_count);
 void vk_destroy_frames(void);
 void vk_begin_frame(const float in_clearColor[4]);
 void vk_end_frame(void);
+void vk_discard_frame(void);
 
 #define VK_CHECK(call)                                                                       \
     do {                                                                                     \
