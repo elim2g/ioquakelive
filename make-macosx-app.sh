@@ -47,6 +47,9 @@ fi
 if [ -f "${BUILT_PRODUCTS_DIR}/opengl2${ARCH}.dylib" ]; then
 	cp "${BUILT_PRODUCTS_DIR}/opengl2${ARCH}.dylib" "${MACOS}/opengl2${ARCH}.dylib"
 fi
+if [ -f "${BUILT_PRODUCTS_DIR}/vulkan${ARCH}.dylib" ]; then
+	cp "${BUILT_PRODUCTS_DIR}/vulkan${ARCH}.dylib" "${MACOS}/vulkan${ARCH}.dylib"
+fi
 
 # Populate Contents/Resources/baseq3/ with our bundled pk3s.
 # fs_apppath on macOS points to Contents/Resources (via Sys_DefaultAppPath),
@@ -170,7 +173,8 @@ echo "Bundling Homebrew dependencies..."
 for bin in \
     "${MACOS}/${PRODUCT_NAME}" \
     "${MACOS}/quakelive_dedicated" \
-    "${MACOS}/opengl2${ARCH}.dylib"; do
+    "${MACOS}/opengl2${ARCH}.dylib" \
+    "${MACOS}/vulkan${ARCH}.dylib"; do
     [ -f "$bin" ] || continue
     # Add rpath so this binary (and any dylib it dlopen's) can find Frameworks/
     install_name_tool -add_rpath "@executable_path/../Frameworks" "$bin" 2>/dev/null || true
@@ -183,6 +187,20 @@ echo "Done bundling Homebrew dependencies."
 # the otool walk above ignores (not a brew path), so bundle it by hand.
 if [ -f "${BUILT_PRODUCTS_DIR}/libSDL2-2.0.0.dylib" ]; then
     bundle_dep "${BUILT_PRODUCTS_DIR}/libSDL2-2.0.0.dylib"
+fi
+
+# The Vulkan renderer dlopen()s MoltenVK from Frameworks/, so the walk above
+# can't see it. MOLTENVK_DYLIB overrides the source; default is Homebrew's.
+if [ -f "${MACOS}/vulkan${ARCH}.dylib" ]; then
+    MOLTENVK="${MOLTENVK_DYLIB:-}"
+    if [ -z "${MOLTENVK}" ] && command -v brew &>/dev/null; then
+        MOLTENVK="$(brew --prefix molten-vk 2>/dev/null || true)/lib/libMoltenVK.dylib"
+    fi
+    if [ -n "${MOLTENVK}" ] && [ -f "${MOLTENVK}" ]; then
+        bundle_dep "${MOLTENVK}"
+    else
+        echo "Warning: no MoltenVK found; vulkan${ARCH}.dylib will need a system-wide Vulkan SDK."
+    fi
 fi
 
 # The app must ship exactly one real SDL2. Homebrew's "sdl2" is now
