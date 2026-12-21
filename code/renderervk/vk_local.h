@@ -63,6 +63,8 @@ extern refimport_t ri;
 
 // --- vk_instance.c ---
 qboolean    vk_probe(void);
+void        vk_unload_library(void);
+const char* vk_library_path(void);
 void        vk_create_instance(const char** in_surfaceExtensions, uint32_t in_numSurfaceExtensions);
 void        vk_destroy_instance(void);
 const char* vk_result_string(VkResult in_result);

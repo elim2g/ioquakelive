@@ -150,7 +150,7 @@ static void RE_Shutdown(qboolean destroyWindow) {
     vk_destroy_device();
     vk_destroy_instance();
     VKimp_Shutdown();
-    volkFinalize();
+    vk_unload_library();
 
     Com_Memset(&vk, 0, sizeof(vk));
     Com_Memset(&glConfig, 0, sizeof(glConfig));

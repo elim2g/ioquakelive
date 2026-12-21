@@ -52,6 +52,8 @@ static cvar_t* r_allowResize;
 static cvar_t* r_centerWindow;
 static cvar_t* r_sdlDriver;
 
+static qboolean s_sdlVulkanLoaded;
+
 
 
 void VKimp_Minimize(void) {
@@ -298,6 +300,15 @@ static qboolean VKimp_StartDriverAndSetMode(int in_mode, qboolean in_fullscreen,
         ri.Cvar_Set("r_sdlDriver", driverName);
     }
 
+    // SDL must use the library the renderer loaded; on macOS it can't find a bundled one itself
+    if (!s_sdlVulkanLoaded) {
+        if (SDL_Vulkan_LoadLibrary(vk_library_path()) != 0) {
+            ri.Printf(PRINT_ALL, "SDL_Vulkan_LoadLibrary failed: %s\n", SDL_GetError());
+            return qfalse;
+        }
+        s_sdlVulkanLoaded = qtrue;
+    }
+
     if (in_fullscreen && ri.Cvar_VariableIntegerValue("in_nograb")) {
         ri.Printf(PRINT_ALL, "Fullscreen not allowed with in_nograb 1\n");
         ri.Cvar_Set("r_fullscreen", "0");
@@ -418,6 +429,11 @@ void VKimp_Shutdown(void) {
     if (SDL_window) {
         SDL_DestroyWindow(SDL_window);
         SDL_window = NULL;
+    }
+
+    if (s_sdlVulkanLoaded) {
+        SDL_Vulkan_UnloadLibrary();
+        s_sdlVulkanLoaded = qfalse;
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);

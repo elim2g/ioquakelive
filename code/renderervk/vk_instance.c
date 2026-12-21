@@ -3,6 +3,11 @@
  * pre-window probe that decides whether this renderer can run at all.
  */
 
+#ifndef _WIN32
+#define _GNU_SOURCE  // dladdr
+#include <dlfcn.h>
+#endif
+
 #include "vk_local.h"
 
 vkState_t vk;
@@ -10,6 +15,86 @@ vkState_t vk;
 static cvar_t* r_vkValidation;
 
 static uint32_t s_validationErrors;
+static void*    s_vulkanLibrary;                  // set only when opened here, not by volk
+static char     s_vulkanLibraryPath[MAX_OSPATH];  // what SDL must load too
+
+
+
+/*
+ * Loads the Vulkan loader (or MoltenVK) and records its path. On macOS a
+ * library shipped inside the app bundle comes first: dlopen of a bare name,
+ * which is how volk searches, never looks in the bundle.
+ */
+static VkResult vk_load_library(void) {
+#ifdef __APPLE__
+    static const char* bundled[] = {
+        "@executable_path/../Frameworks/libvulkan.1.dylib",
+        "@executable_path/../Frameworks/libMoltenVK.dylib",
+    };
+    int i;
+
+    for (i = 0; i < ARRAY_LEN(bundled); i++) {
+        PFN_vkGetInstanceProcAddr getInstanceProcAddr;
+
+        s_vulkanLibrary = dlopen(bundled[i], RTLD_NOW | RTLD_LOCAL);
+        if (!s_vulkanLibrary) {
+            continue;
+        }
+
+        getInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(s_vulkanLibrary, "vkGetInstanceProcAddr");
+        if (getInstanceProcAddr) {
+            volkInitializeCustom(getInstanceProcAddr);
+            Q_strncpyz(s_vulkanLibraryPath, bundled[i], sizeof(s_vulkanLibraryPath));
+            return VK_SUCCESS;
+        }
+
+        dlclose(s_vulkanLibrary);
+        s_vulkanLibrary = NULL;
+    }
+#endif
+
+    if (volkInitialize() != VK_SUCCESS) {
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+
+#ifndef _WIN32
+    {
+        Dl_info info;
+
+        if (dladdr((void*)vkGetInstanceProcAddr, &info) && info.dli_fname) {
+            Q_strncpyz(s_vulkanLibraryPath, info.dli_fname, sizeof(s_vulkanLibraryPath));
+        }
+    }
+#endif
+
+    return VK_SUCCESS;
+}
+
+
+
+void vk_unload_library(void) {
+    volkFinalize();
+
+#ifndef _WIN32
+    if (s_vulkanLibrary) {
+        dlclose(s_vulkanLibrary);
+        s_vulkanLibrary = NULL;
+    }
+#endif
+
+    s_vulkanLibraryPath[0] = 0;
+}
+
+
+
+/* The library vk_probe loaded, for SDL to load as well; NULL lets SDL choose. */
+const char* vk_library_path(void) {
+    if (!s_vulkanLibraryPath[0]) {
+        return NULL;
+    }
+
+    return s_vulkanLibraryPath;
+}
 
 
 
@@ -146,7 +231,7 @@ qboolean vk_probe(void) {
         return qfalse;
     }
 
-    if (volkInitialize() != VK_SUCCESS) {
+    if (vk_load_library() != VK_SUCCESS) {
         ri.Printf(PRINT_ALL, "Vulkan: no Vulkan loader installed\n");
         return qfalse;
     }
@@ -154,14 +239,14 @@ qboolean vk_probe(void) {
     loaderVersion = volkGetInstanceVersion();
     if (loaderVersion < VK_API_VERSION_1_3) {
         ri.Printf(PRINT_ALL, "Vulkan: loader supports %u.%u, 1.3 is required\n", VK_API_VERSION_MAJOR(loaderVersion), VK_API_VERSION_MINOR(loaderVersion));
-        volkFinalize();
+        vk_unload_library();
         return qfalse;
     }
 
     result = vk_try_create_instance(NULL, 0, qfalse, &instance);
     if (result != VK_SUCCESS) {
         ri.Printf(PRINT_ALL, "Vulkan: couldn't create an instance: %s\n", vk_result_string(result));
-        volkFinalize();
+        vk_unload_library();
         return qfalse;
     }
 
@@ -192,7 +277,7 @@ qboolean vk_probe(void) {
     vkDestroyInstance(instance, NULL);
 
     if (!usable) {
-        volkFinalize();
+        vk_unload_library();
     }
 
     return usable;
