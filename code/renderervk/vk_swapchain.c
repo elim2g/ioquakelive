@@ -13,10 +13,15 @@
  */
 static VkSurfaceFormatKHR vk_choose_surface_format(void) {
     VkSurfaceFormatKHR formats[64];
-    uint32_t           count = ARRAY_LEN(formats);
+    uint32_t           count = 0;
     uint32_t           i;
 
-    VK_CHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(vk.physicalDevice, vk.surface, &count, formats));
+    VK_CHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(vk.physicalDevice, vk.surface, &count, NULL));
+    count = MIN(count, ARRAY_LEN(formats));
+    vkGetPhysicalDeviceSurfaceFormatsKHR(vk.physicalDevice, vk.surface, &count, formats);  // VK_INCOMPLETE is fine
+    if (!count) {
+        ri.Error(ERR_FATAL, "Vulkan: the window surface offers no formats");
+    }
 
     for (i = 0; i < count; i++) {
         if ((formats[i].format == VK_FORMAT_B8G8R8A8_UNORM || formats[i].format == VK_FORMAT_R8G8B8A8_UNORM) && formats[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
@@ -35,7 +40,7 @@ static VkSurfaceFormatKHR vk_choose_surface_format(void) {
  */
 static VkPresentModeKHR vk_choose_present_mode(qboolean in_vsync) {
     VkPresentModeKHR modes[16];
-    uint32_t         count = ARRAY_LEN(modes);
+    uint32_t         count = 0;
     uint32_t         i;
     qboolean         hasImmediate = qfalse;
     qboolean         hasMailbox = qfalse;
@@ -44,7 +49,9 @@ static VkPresentModeKHR vk_choose_present_mode(qboolean in_vsync) {
         return VK_PRESENT_MODE_FIFO_KHR;
     }
 
-    VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(vk.physicalDevice, vk.surface, &count, modes));
+    VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(vk.physicalDevice, vk.surface, &count, NULL));
+    count = MIN(count, ARRAY_LEN(modes));
+    vkGetPhysicalDeviceSurfacePresentModesKHR(vk.physicalDevice, vk.surface, &count, modes);  // VK_INCOMPLETE is fine
     for (i = 0; i < count; i++) {
         hasImmediate |= modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR;
         hasMailbox   |= modes[i] == VK_PRESENT_MODE_MAILBOX_KHR;
@@ -177,7 +184,10 @@ void vk_create_swapchain(int in_width, int in_height, qboolean in_vsync) {
     vk.presentMode     = info.presentMode;
     vk.swapchainStale  = qfalse;
 
-    vk.swapchainImageCount = VK_MAX_SWAPCHAIN_IMAGES;
+    VK_CHECK(vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &vk.swapchainImageCount, NULL));
+    if (vk.swapchainImageCount > VK_MAX_SWAPCHAIN_IMAGES) {
+        ri.Error(ERR_FATAL, "Vulkan: the driver created %u swapchain images, at most %d are supported", vk.swapchainImageCount, VK_MAX_SWAPCHAIN_IMAGES);
+    }
     VK_CHECK(vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &vk.swapchainImageCount, vk.swapchainImages));
 
     for (i = 0; i < vk.swapchainImageCount; i++) {

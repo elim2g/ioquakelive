@@ -172,7 +172,8 @@ void vk_end_frame(void) {
     frame = &vk.frames[vk.frameIndex];
 
     vkCmdEndRendering(frame->commandBuffer);
-    vk_image_barrier(frame->commandBuffer, vk.swapchainImages[vk.imageIndex], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_NONE, 0);
+    // dst stage matches the renderFinished signal stage, so the layout transition is ordered before present
+    vk_image_barrier(frame->commandBuffer, vk.swapchainImages[vk.imageIndex], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);
     VK_CHECK(vkEndCommandBuffer(frame->commandBuffer));
 
     cmdInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;

@@ -38,9 +38,11 @@ static qboolean vk_device_has_extension(VkPhysicalDevice in_device, const char* 
  */
 static uint32_t vk_find_queue_family(VkPhysicalDevice in_device) {
     VkQueueFamilyProperties families[32];
-    uint32_t                count = ARRAY_LEN(families);
+    uint32_t                count = 0;
     uint32_t                i;
 
+    vkGetPhysicalDeviceQueueFamilyProperties(in_device, &count, NULL);
+    count = MIN(count, ARRAY_LEN(families));
     vkGetPhysicalDeviceQueueFamilyProperties(in_device, &count, families);
 
     for (i = 0; i < count; i++) {
@@ -131,12 +133,14 @@ static int vk_device_type_rank(VkPhysicalDeviceType in_type) {
  */
 static VkPhysicalDevice vk_select_physical_device(void) {
     VkPhysicalDevice  devices[16];
-    uint32_t          count = ARRAY_LEN(devices);
+    uint32_t          count = 0;
     uint32_t          i;
     VkPhysicalDevice  best = VK_NULL_HANDLE;
     int               bestRank = -1;
     const char*       reason;
 
+    vkEnumeratePhysicalDevices(vk.instance, &count, NULL);
+    count = MIN(count, ARRAY_LEN(devices));
     vkEnumeratePhysicalDevices(vk.instance, &count, devices);
 
     if (r_vkDevice->integer >= 0) {

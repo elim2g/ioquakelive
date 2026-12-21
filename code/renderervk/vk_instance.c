@@ -53,9 +53,9 @@ static qboolean vk_instance_has_layer(const char* in_name) {
 static VKAPI_ATTR VkBool32 VKAPI_CALL vk_debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT in_severity, VkDebugUtilsMessageTypeFlagsEXT in_types, const VkDebugUtilsMessengerCallbackDataEXT* in_data, void* in_user) {
     if (in_severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
         s_validationErrors++;
-        ri.Printf(PRINT_WARNING, "^1Vulkan: %s\n", in_data->pMessage);
+        ri.Printf(PRINT_ERROR, "Vulkan: %s\n", in_data->pMessage);
     } else if (in_severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
-        ri.Printf(PRINT_WARNING, "^3Vulkan: %s\n", in_data->pMessage);
+        ri.Printf(PRINT_WARNING, "Vulkan: %s\n", in_data->pMessage);
     } else {
         ri.Printf(PRINT_DEVELOPER, "Vulkan: %s\n", in_data->pMessage);
     }
