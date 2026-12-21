@@ -2420,6 +2420,30 @@ int CL_ScaledMilliseconds(void) {
 #ifdef USE_RENDERER_DLOPEN
 /*
 ============
+CL_IsValidRendererName
+
+A renderer name becomes part of a library path, and servers can set client
+cvars through systeminfo, so only plain names such as "opengl2" are allowed.
+============
+*/
+static qboolean CL_IsValidRendererName(const char* name) {
+    const char* c;
+
+    if (!name[0] || strlen(name) >= MAX_QPATH) {
+        return qfalse;
+    }
+
+    for (c = name; *c; c++) {
+        if (!(*c >= 'a' && *c <= 'z') && !(*c >= 'A' && *c <= 'Z') && !(*c >= '0' && *c <= '9') && *c != '_') {
+            return qfalse;
+        }
+    }
+
+    return qtrue;
+}
+
+/*
+============
 CL_LoadRenderer
 
 Loads the named renderer library and returns its export table, or NULL with
@@ -2531,6 +2555,11 @@ void CL_InitRef(void) {
 
 #ifdef USE_RENDERER_DLOPEN
     cl_renderer = Cvar_Get("cl_renderer", "opengl2", CVAR_ARCHIVE | CVAR_LATCH);
+
+    if (!CL_IsValidRendererName(cl_renderer->string)) {
+        Com_Printf(S_COLOR_YELLOW "Invalid cl_renderer \"%s\", resetting it to \"%s\"\n", cl_renderer->string, cl_renderer->resetString);
+        Cvar_ForceReset("cl_renderer");
+    }
 
     ret = CL_LoadRenderer(cl_renderer->string, &ri);
     if (!ret && Q_stricmp(cl_renderer->string, cl_renderer->resetString)) {
