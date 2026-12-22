@@ -191,6 +191,7 @@ static int vk_upload_get_block(VkDeviceSize in_minSize) {
 
     allocInfo.usage = VMA_MEMORY_USAGE_AUTO;
     allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    allocInfo.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;  // writes are never flushed
 
     VK_CHECK(vmaCreateBuffer(vk.allocator, &bufferInfo, &allocInfo, &block->buffer, &block->allocation, &info));
     block->mapped = info.pMappedData;
