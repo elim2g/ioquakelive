@@ -1,7 +1,7 @@
 #
 # renderervk shaders: glsl/*.glsl -> SPIR-V -> a generated C file in the build
 # directory, linked into the vulkan renderer. Included by the top-level Makefile
-# once Q3RVKOBJ and the DO_* macros are defined.
+# once Q3RVKOBJ is defined.
 #
 # Needs Python 3 and glslangValidator (Vulkan SDK or a glslang package).
 # Override with PYTHON=... and GLSLANG=... (default: $VULKAN_SDK/bin, then PATH).

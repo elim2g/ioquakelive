@@ -87,9 +87,10 @@ typedef struct {
 } vkSpirvVariable_t;
 
 /*
- * About 14 KB; keep it off small stacks. The block size is the end of its
+ * About 17 KB; keep it off small stacks. The block size is the end of its
  * last-ending member (offset + size), which is what a descriptor range must
- * cover; it is not rounded up to 16.
+ * cover; it is not rounded up to 16. After a failed reflection the contents
+ * are partial and must not be used.
  */
 typedef struct {
     uint32_t          stage;  // VK_SPIRV_STAGE_* (the raw ExecutionModel)

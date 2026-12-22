@@ -235,7 +235,8 @@ static int spv_scalar(spvContext_t* io_ctx, uint32_t in_id, vkSpirvBaseType_t* o
     else
         return spv_fail(io_ctx, "type %u is not a scalar", in_id);
 
-    if (insn[2] != 8 && insn[2] != 16 && insn[2] != 32 && insn[2] != 64)
+    // only 32-bit scalars: the base type can't describe a double or a 16-bit int
+    if (insn[2] != 32)
         return spv_fail(io_ctx, "type %u has an unsupported width %u", in_id, insn[2]);
     *out_bytes = insn[2] / 8;
 
@@ -527,6 +528,9 @@ static int spv_reflect_sampler(spvContext_t* io_ctx, const uint32_t* in_var, uin
 
     if (!(insn = spv_def(io_ctx, elem, SpvOpTypeImage, 9)))
         return spv_fail(io_ctx, "uniform %s is not an image or sampler", sampler->name);
+
+    if (insn[7] == 2)
+        return spv_fail(io_ctx, "uniform %s is a storage image", sampler->name);
 
     sampler->dim          = insn[3];
     sampler->depth        = insn[4] == 1;

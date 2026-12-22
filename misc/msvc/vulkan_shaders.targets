@@ -16,6 +16,14 @@
     <BeforeClCompileTargets>$(BeforeClCompileTargets);VkBuildShaders</BeforeClCompileTargets>
   </PropertyGroup>
 
+  <!-- So the IDE's fast up-to-date check rebuilds after a shader-only edit -->
+  <ItemGroup>
+    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)..\..\code\renderervk\glsl\*.glsl" />
+    <UpToDateCheckInput Include="$(VkShaderScript)" />
+    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)..\..\code\renderervk\tr_local.h" />
+    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)..\..\code\renderervk\vk_shaders.h" />
+  </ItemGroup>
+
   <Target Name="VkBuildShaders">
     <Exec Command="&quot;$(VkShaderPython)&quot; &quot;$(VkShaderScript)&quot; --out &quot;$(VkShaderOutput)&quot; $(VkShaderGlslangArg)" />
     <ItemGroup>

@@ -78,9 +78,11 @@ GL_REF_CONFIG = {
     "swizzleNormalmap":     False,
 }
 
-# The renderergl2 cvars each shader configuration fixes. Values not named in the
-# design (r_glossType for classic, r_deluxeSpecular, r_cubemapSize for classic)
-# are renderergl2's defaults.
+# Every cvar GLSL_InitGPUShaders reads to choose a permutation, per shader
+# configuration. The generated C carries this table (vk_shaderConfigCvars) and
+# the runtime pins the cvars to it, so the two can't disagree. r_pbr selects
+# the configuration. r_glossType, r_cubemapSize and r_deluxeSpecular keep
+# renderergl2's defaults; r_sunlightMode 0 does not (sun shadows aren't built).
 CONFIGS = {
     "classic": {
         "r_normalMapping": 0, "r_specularMapping": 0, "r_deluxeMapping": 0, "r_cubeMapping": 0,
@@ -333,6 +335,20 @@ def normalize_defines(text):
 # tr_local.h enums
 # =============================================================================
 
+class Unparsed(object):
+    def __init__(self, message):
+        self.message = message
+
+
+class EnumValues(dict):
+    """Enumerators by name. One that couldn't be evaluated fails only when it is used."""
+    def __getitem__(self, name):
+        value = dict.__getitem__(self, name)
+        if isinstance(value, Unparsed):
+            raise SystemExit(value.message)
+        return value
+
+
 def parse_enums(path):
     """Every enumerator in path's enums, as {name: int}."""
     with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -341,7 +357,7 @@ def parse_enums(path):
     text = re.sub(r"//[^\n]*", " ", text)
     text = re.sub(r"^\s*#[^\n]*", " ", text, flags=re.M)
 
-    values = {}
+    values = EnumValues()
     for body in re.findall(r"\benum\b[^{;]*\{([^}]*)\}", text):
         nxt = 0
         for item in body.split(","):
@@ -353,9 +369,13 @@ def parse_enums(path):
                 raise SystemExit("build_shaders: can't parse enumerator '%s' in %s" % (item, path))
             name, expr = m.group(1), m.group(2)
             if expr is not None:
-                nxt = eval_c_int(expr, values, path)
+                try:
+                    nxt = eval_c_int(expr, values, path)
+                except SystemExit as e:
+                    nxt = Unparsed("%s (needed for %s)" % (e, name))
             values[name] = nxt
-            nxt += 1
+            if not isinstance(nxt, Unparsed):
+                nxt += 1
     return values
 
 
@@ -366,7 +386,7 @@ def eval_c_int(expr, known, path):
         if re.match(r"^[A-Za-z_]\w*$", t):
             if t not in known:
                 raise SystemExit("build_shaders: unknown name '%s' in enum expression '%s' (%s)" % (t, expr.strip(), path))
-            out.append(str(known[t]))
+            out.append(str(known[t]))  # EnumValues raises for an unparsed one
         elif re.match(r"^(0[xX][0-9a-fA-F]+|\d+)$", t):
             out.append(str(int(t, 0)))
         elif t in ("<<", ">>", "|", "&", "(", ")", "~", "+", "-", "*"):
@@ -411,7 +431,7 @@ def io_declarations(text, path):
         m = IO_DECL.match(line)
         if not m:
             raise SystemExit("build_shaders: %s:%d: unsupported attribute/varying declaration "
-                             "(one declarator per line, no initializer): %s" % (path, idx, line.strip()))
+                             "(one declarator per line, no initializer): %s" % (path, idx + 1, line.strip()))
         yield idx, m
 
 
@@ -444,9 +464,9 @@ def add_locations(text, stage, attr_locations, varying_locations, path):
         kind, name = m.group(3), m.group(6)
         if kind == "attribute":
             if stage != "vert":
-                raise SystemExit("build_shaders: %s:%d: attribute in a fragment shader" % (path, idx))
+                raise SystemExit("build_shaders: %s:%d: attribute in a fragment shader" % (path, idx + 1))
             if name not in attr_locations:
-                raise SystemExit("build_shaders: %s:%d: attribute '%s' is not bound by GLSL_InitGPUShader2" % (path, idx, name))
+                raise SystemExit("build_shaders: %s:%d: attribute '%s' is not bound by GLSL_InitGPUShader2" % (path, idx + 1, name))
             loc = attr_locations[name]
         else:
             loc = varying_locations[name]
@@ -631,6 +651,8 @@ def strip_unused_io(words):
     insts, i = [], 5
     while i < len(words):
         count = words[i] >> 16
+        if count == 0 or i + count > len(words):
+            raise SystemExit("build_shaders: malformed SPIR-V instruction at word %d" % i)
         insts.append((i, count, words[i] & 0xFFFF))
         i += count
 
@@ -744,8 +766,8 @@ def tool_version(glslang):
     return first.strip()
 
 
-PREPROCESSED_VARYING = re.compile(r"^\s*layout\(location = \d+\)\s+(?:\w+\s+)*?(in|out)\s+\w+\s+(\w+)\s*(?:\[[^\]]*\])?\s*;", re.M)
-VARYING_DECL = re.compile(r"^\s*layout\(location = \d+\)\s.*\bvarying\s.*?(\w+)\s*(?:\[[^\]]*\])?\s*;\s*$")
+PREPROCESSED_VARYING = re.compile(r"^\s*layout\s*\(\s*location\s*=\s*\d+\s*\)\s*(?:\w+\s+)*?(in|out)\s+\w+\s+(\w+)\s*(?:\[[^\]]*\])?\s*;", re.M)
+VARYING_DECL = re.compile(r"^\s*layout\s*\(\s*location\s*=\s*\d+\s*\)\s.*\bvarying\s.*?(\w+)\s*(?:\[[^\]]*\])?\s*;\s*$")
 
 
 def run(cmd, cwd):
@@ -869,6 +891,19 @@ def emit_c(path, signature, variants, constants):
     out.append("};")
     out.append("const int vk_numShaderConstants = %d;" % len(constants))
     out.append("")
+    out.append("const vkShaderConfigCvar_t vk_shaderConfigCvars[] = {")
+    num_cvars = 0
+    for config in sorted(CONFIGS):
+        for name in sorted(CONFIGS[config]):
+            if name == "r_pbr":
+                continue
+            value = CONFIGS[config][name]
+            text = c_float(value).rstrip("0").rstrip(".") if isinstance(value, float) else "%d" % value
+            out.append("    { %s, %s, %s }," % (c_string(config), c_string(name), c_string(text)))
+            num_cvars += 1
+    out.append("};")
+    out.append("const int vk_numShaderConfigCvars = %d;" % num_cvars)
+    out.append("")
 
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
@@ -958,6 +993,10 @@ def main():
     if not args.no_validate:
         beside = os.path.join(os.path.dirname(glslang), "spirv-val" + (".exe" if os.name == "nt" else ""))
         spirv_val = args.spirv_val or (beside if os.path.isfile(beside) else find_tool(("spirv-val",), None))
+        if not spirv_val:
+            # printed even with --quiet: an unvalidated build should never look like a validated one
+            sys.stderr.write("build_shaders: warning: spirv-val not found, so the SPIR-V is not validated "
+                             "(install SPIRV-Tools, pass --spirv-val, or --no-validate to silence this)\n")
 
     signature = "build_shaders: %s; %s" % (tool_version(glslang), " ".join(GLSLANG_ARGS))
     if not args.force and os.path.isfile(out) and read_signature(out) == "/* %s */" % signature:

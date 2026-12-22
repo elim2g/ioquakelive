@@ -66,4 +66,14 @@ typedef struct {
 extern const vkShaderConstant_t vk_shaderConstants[];
 extern const int vk_numShaderConstants;
 
+/* The cvars each configuration was built for, which the renderer pins (R_PinShaderConfig). */
+typedef struct {
+    const char* config;  /* "classic" or "pbr" */
+    const char* cvar;
+    const char* value;
+} vkShaderConfigCvar_t;
+
+extern const vkShaderConfigCvar_t vk_shaderConfigCvars[];
+extern const int                  vk_numShaderConfigCvars;
+
 #endif
