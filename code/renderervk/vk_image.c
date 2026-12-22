@@ -226,6 +226,12 @@ void vk_image_create_slot(int in_slot, uint32_t in_width, uint32_t in_height, ui
     image->mipLevels    = in_mips;
     image->layers       = in_layers;
     image->cube         = in_cube;
+    {
+        VkFormatProperties props;
+
+        vkGetPhysicalDeviceFormatProperties(vk.physicalDevice, in_format, &props);
+        image->linearFilter = (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0;
+    }
     image->layout       = VK_IMAGE_LAYOUT_UNDEFINED;
 
     if (in_format == VK_FORMAT_D32_SFLOAT_S8_UINT || in_format == VK_FORMAT_D24_UNORM_S8_UINT) {
@@ -337,9 +343,8 @@ VkSampler vk_image_sampler(int in_minFilter, int in_magFilter, qboolean in_clamp
 
 
 
-/* GL internal format to the Vulkan format we store it in. Uncompressed colour is RGBA8. */
 /*
- * The CPU side always holds 8-bit images as RGBA (the GL internal format only
+ * GL internal format to the Vulkan format it is stored in. The CPU side always holds 8-bit images as RGBA (the GL internal format only
  * told the driver how to store them), so every 8-bit colour format is RGBA8.
  * Float targets keep their precision: an unknown format is reported, not
  * silently narrowed.
@@ -430,6 +435,14 @@ int vk_image_create(int in_width, int in_height, int in_mips, int in_internalFor
         format = (in_vkFlags & VK_IMAGE_STENCIL) ? vk_depth_stencil_format() : VK_FORMAT_D32_SFLOAT;
     }
 
+    // without view swizzles (MoltenVK by default), coverage is stored expanded instead
+    if ((in_vkFlags & VK_IMAGE_COVERAGE) && !vk.imageViewSwizzle) {
+        slot = vk_image_alloc_slot();
+        vk_image_create_slot(slot, in_width, in_height, MAX(in_mips, 1), cube ? 6 : 1, cube, VK_FORMAT_R8G8B8A8_UNORM, usage, NULL);
+        vk_images[slot].expandCoverage = qtrue;
+        return slot;
+    }
+
     slot = vk_image_alloc_slot();
     vk_image_create_slot(slot, in_width, in_height, MAX(in_mips, 1), cube ? 6 : 1, cube, format, usage, (in_vkFlags & VK_IMAGE_COVERAGE) ? &coverage : NULL);
 
@@ -464,9 +477,13 @@ void vk_image_free(image_t* io_image) {
 
 
 
-static int vk_texel_size(VkFormat in_format) {
+/* Bytes per texel of the uncompressed formats vk_format_from_gl produces. */
+int vk_texel_size(VkFormat in_format) {
     switch (in_format) {
         case VK_FORMAT_R8_UNORM:            return 1;
+        case VK_FORMAT_R16_SFLOAT:          return 2;
+        case VK_FORMAT_R16G16_SFLOAT:
+        case VK_FORMAT_R32_SFLOAT:          return 4;
         case VK_FORMAT_R16G16B16A16_SFLOAT:
         case VK_FORMAT_R16G16B16A16_UNORM:  return 8;
         case VK_FORMAT_R32G32B32A32_SFLOAT: return 16;
@@ -488,17 +505,18 @@ void vk_image_upload(image_t* in_image, int in_face, int in_mip, int in_x, int i
     VkBuffer          staging;
     VkDeviceSize      offset;
     int               texel = vk_texel_size(image->format);
+    int               srcTexel = image->expandCoverage ? 1 : texel;
     int               rowBytes = in_width * texel;
-    int               srcPitch = (in_rowLength ? in_rowLength : in_width) * texel;
+    int               srcPitch = (in_rowLength ? in_rowLength : in_width) * srcTexel;
     byte*             dst;
     const byte*       src = in_data;
-    int               row;
+    int               row, x;
 
     if (!in_image->texnum || in_width <= 0 || in_height <= 0) {
         return;
     }
 
-    if (image->format == VK_FORMAT_R8G8B8A8_UNORM || image->format == VK_FORMAT_R8G8B8A8_SRGB) {
+    if (!image->expandCoverage && (image->format == VK_FORMAT_R8G8B8A8_UNORM || image->format == VK_FORMAT_R8G8B8A8_SRGB)) {
         if (in_dataFormat != GL_RGBA || in_dataType != GL_UNSIGNED_BYTE) {
             ri.Error(ERR_DROP, "vk_image_upload: %s: unsupported source format 0x%x/0x%x", in_image->imgName, in_dataFormat, in_dataType);
         }
@@ -506,7 +524,18 @@ void vk_image_upload(image_t* in_image, int in_face, int in_mip, int in_x, int i
 
     dst = vk_upload_stage((VkDeviceSize)rowBytes * in_height, texel, &staging, &offset);
     for (row = 0; row < in_height; row++) {
-        Com_Memcpy(dst + row * rowBytes, src + row * srcPitch, rowBytes);
+        const byte* line = src + (size_t)row * srcPitch;
+        byte*       out = dst + (size_t)row * rowBytes;
+
+        if (image->expandCoverage) {
+            // coverage without a view swizzle: each R8 byte becomes (255,255,255,R)
+            for (x = 0; x < in_width; x++) {
+                out[x * 4 + 0] = out[x * 4 + 1] = out[x * 4 + 2] = 255;
+                out[x * 4 + 3] = line[x];
+            }
+        } else {
+            Com_Memcpy(out, line, rowBytes);
+        }
     }
 
     vk_upload_touch_image(in_image->texnum);

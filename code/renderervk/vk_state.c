@@ -305,6 +305,7 @@ static void vk_begin_scope(void) {
 
     s.scope        = qtrue;
     s.dynamicValid = qfalse;  // viewport and scissor are clamped per target
+    s.texturesVersion++;      // which images can be sampled depends on what is attached
 }
 
 
@@ -765,7 +766,6 @@ static void vk_apply_dynamic_state(VkCommandBuffer in_cmd) {
 
 
 
-/* The image a sampler reads: what its unit holds, or a stand-in when that's nothing or the wrong kind. */
 /*
  * The image a sampler reads: what its unit holds, or black (0,0,0,1) when that
  * is nothing, the wrong kind (2D for a cube sampler) or an attachment of the
@@ -798,6 +798,11 @@ void vk_state_textures_changed(void) {
 static VkSampler vk_sampler_for_image(const image_t* in_image) {
     qboolean clamp = (in_image->flags & IMGFLAG_CLAMPTOEDGE) != 0;
 
+    // formats that can't be filtered linearly (R32F on some devices) are sampled nearest
+    if (!vk_images[in_image->texnum].linearFilter) {
+        return vk_image_sampler(GL_NEAREST, GL_NEAREST, clamp, 1.0f, (in_image->flags & IMGFLAG_MIPMAP) ? VK_LOD_CLAMP_NONE : 0.0f);
+    }
+
     switch (in_image->internalFormat) {
         case GL_DEPTH_COMPONENT:
         case GL_DEPTH_COMPONENT16_ARB:
@@ -820,7 +825,7 @@ static VkSampler vk_sampler_for_image(const image_t* in_image) {
 
 
 /* Pushes the program's uniform block and samplers when anything they hold has changed. */
-static void vk_push_descriptors(VkCommandBuffer in_cmd, vkProgram_t* in_program, int in_programIndex) {
+static void vk_push_descriptors(VkCommandBuffer in_cmd, vkProgram_t* in_program) {
     VkWriteDescriptorSet   writes[VK_PROGRAM_MAX_SAMPLERS + 1];
     VkDescriptorImageInfo  imageInfos[VK_PROGRAM_MAX_SAMPLERS];
     VkDescriptorBufferInfo bufferInfo;
@@ -929,7 +934,7 @@ void vk_draw_elements(int in_numIndexes, int in_firstIndex, int in_baseVertex) {
     }
 
     vk_apply_dynamic_state(cmd);
-    vk_push_descriptors(cmd, program, s.program->program);
+    vk_push_descriptors(cmd, program);
 
     if (s.vao == tess.vao) {
         vkCmdBindIndexBuffer(cmd, s.tessIndexBuffer, s.tessIndexOffset, VK_INDEX_TYPE_UINT16);
@@ -982,10 +987,16 @@ void vk_read_pixels(FBO_t* in_fbo, int in_x, int in_y, int in_width, int in_heig
         return;
     }
 
+    // GL's readbacks here are 8-bit colour (screenshots, video) and float depth (flares)
+    if (!depth && image->format != VK_FORMAT_R8G8B8A8_UNORM && image->format != VK_FORMAT_R8G8B8A8_SRGB && image->format != VK_FORMAT_B8G8R8A8_UNORM) {
+        ri.Printf(PRINT_WARNING, "Vulkan: can't read back colour format %d\n", image->format);
+        return;
+    }
+
     vk_state_end_scope();
     cmd = vk_frame_cmd();
 
-    texel = depth ? 4 : (image->format == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4);
+    texel = 4;
 
     bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     bufferInfo.size  = (VkDeviceSize)width * height * texel;

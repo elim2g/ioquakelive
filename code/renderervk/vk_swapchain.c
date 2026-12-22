@@ -118,8 +118,8 @@ static void vk_destroy_swapchain_views(void) {
 
 /*
  * Creates the swapchain, replacing any existing one; the device must be idle.
- * A window with no area (minimised) leaves no swapchain and marks it stale,
- * so frames are skipped until the window comes back.
+ * A window with no area (minimised) leaves no swapchain and marks it stale:
+ * frames are still drawn into renderFbo but not presented until it comes back.
  */
 void vk_create_swapchain(int in_width, int in_height, qboolean in_vsync) {
     VkSurfaceCapabilitiesKHR caps;

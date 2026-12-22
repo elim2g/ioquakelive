@@ -263,6 +263,7 @@ void vk_create_device(void) {
     features.features.samplerAnisotropy  = supported.samplerAnisotropy;
     features.features.textureCompressionBC = supported.textureCompressionBC;
     vk.fillModeNonSolid  = supported.fillModeNonSolid;
+    vk.imageViewSwizzle  = qtrue;
     vk.samplerAnisotropy = supported.samplerAnisotropy;
     vk.maxAnisotropy     = vk.deviceProperties.limits.maxSamplerAnisotropy;
 
@@ -274,9 +275,7 @@ void vk_create_device(void) {
         query.sType  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
         query.pNext  = &subset;
         vkGetPhysicalDeviceFeatures2(vk.physicalDevice, &query);
-        if (!subset.imageViewFormatSwizzle) {
-            ri.Printf(PRINT_WARNING, "Vulkan: the device can't swizzle image views; font text may draw as solid blocks\n");
-        }
+        vk.imageViewSwizzle = subset.imageViewFormatSwizzle;
         subset.pNext     = features13.pNext;
         features13.pNext = &subset;
     }

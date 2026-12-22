@@ -45,6 +45,7 @@ typedef struct {
 
     // --- Optional device features we turned on ---
     qboolean fillModeNonSolid;
+    qboolean imageViewSwizzle;   // false only on portability devices without it (MoltenVK)
     qboolean samplerAnisotropy;
     float    maxAnisotropy;
 
@@ -84,12 +85,15 @@ typedef struct {
     VkImageUsageFlags     usage;
     uint32_t              width, height, mipLevels, layers;
     qboolean              cube;
+    qboolean              linearFilter;    // the format can be sampled with linear filtering
+    qboolean              expandCoverage;  // R8 coverage stored as RGBA8 (1,1,1,R): no view swizzle
     VkImageLayout         layout;          // layout after every command recorded so far
 } vkImage_t;
 
 extern vkImage_t vk_images[VK_MAX_IMAGES];
 
 int           vk_pipeline_count(void);
+int           vk_texel_size(VkFormat in_format);
 void          vk_state_textures_changed(void);
 struct FBO_s;
 int           vk_fbo_color_slot(const struct FBO_s* in_fbo, int in_index);  // image slot of an attachment, or 0

@@ -89,7 +89,6 @@ GL_TextureMode
 */
 void GL_TextureMode(const char* string) {
     int i;
-    image_t* glt;
 
     for (i = 0; i < 6; i++) {
         if (!Q_stricmp(modes[i].name, string)) {
@@ -113,7 +112,6 @@ void GL_TextureMode(const char* string) {
     gl_filter_max = modes[i].maximize;
 
     // [vk] existing mipmapped images pick up the new filters at their next bind (vk_state.c)
-    (void)glt;
 }
 
 /*

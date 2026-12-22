@@ -371,10 +371,12 @@ def parse_enums(path):
             if expr is not None:
                 try:
                     nxt = eval_c_int(expr, values, path)
-                except SystemExit as e:
-                    nxt = Unparsed("%s (needed for %s)" % (e, name))
+                except (SystemExit, ValueError, SyntaxError) as e:  # e.g. an octal literal or an odd expression
+                    nxt = Unparsed("build_shaders: can't evaluate enumerator %s = %s in %s (%s)" % (name, expr.strip(), path, e))
             values[name] = nxt
-            if not isinstance(nxt, Unparsed):
+            if isinstance(nxt, Unparsed):
+                nxt = Unparsed("build_shaders: enumerator after %s in %s can't be evaluated either" % (name, path))
+            else:
                 nxt += 1
     return values
 

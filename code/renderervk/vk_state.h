@@ -14,7 +14,7 @@
 void     VK_InitRenderer(void);         // window, device, swapchain, frames, back-end state
 void     VK_ShutdownRenderer(qboolean destroyWindow);
 void     VK_FillRefConfig(void);        // glRefConfig values that describe this back end
-qboolean VK_BeginFrame(void);           // per-frame cvar changes; qfalse when there is nothing to draw to
+qboolean VK_BeginFrame(void);           // per-frame cvar changes; qfalse while there is no swapchain to present to
 void     VK_EndFrame(void);             // present tr.renderFbo
 void     VK_PrintMemInfo(void);         // gfxmeminfo
 qboolean vk_probe(void);                // a usable device exists; called before the window

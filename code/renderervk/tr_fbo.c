@@ -78,7 +78,6 @@ FBO_CreateBuffer
 void FBO_CreateBuffer(FBO_t* fbo, int format, int index, int multisample) {
     uint32_t* pRenderBuffer;
     GLenum attachment;
-    qboolean absent;
 
     switch (format) {
         case GL_RGB:
@@ -126,8 +125,7 @@ void FBO_CreateBuffer(FBO_t* fbo, int format, int index, int multisample) {
     }
 
     // [vk] a renderbuffer is an image only this FBO renders to; multisampling isn't supported yet
-    (void)attachment;
-    (void)absent;
+    (void)attachment;  // kept from renderergl2's switch above
     (void)multisample;
     vk_image_destroy(*pRenderBuffer);
     if (fbo->packedDepthStencilFormat == format && pRenderBuffer == &fbo->packedDepthStencilBuffer) {

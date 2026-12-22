@@ -26,7 +26,7 @@ typedef struct {
 static vkDeletion_t* s_deletions;  // grows: what the frame being recorded may use can't be freed early
 static int           s_maxDeletions;
 static int           s_numDeletions;
-static qboolean     s_renderingSubmitted;  // between the frame's two submits
+static qboolean     s_renderingSubmitted;  // the frame's rendering buffer is closed (between the two submits)
 
 
 
@@ -134,6 +134,7 @@ static void vk_frame_submit_rendering(void) {
     VkSubmitInfo2             submit = {0};
 
     VK_CHECK(vkEndCommandBuffer(frame->commandBuffer));
+    s_renderingSubmitted = qtrue;  // set before anything can fail: the buffer must not be ended twice
 
     vk_upload_submit();
 
@@ -146,7 +147,6 @@ static void vk_frame_submit_rendering(void) {
 
     VK_CHECK(vkResetFences(vk.device, 1, &frame->inFlight));
     VK_CHECK(vkQueueSubmit2(vk.queue, 1, &submit, VK_NULL_HANDLE));
-    s_renderingSubmitted = qtrue;
 }
 
 

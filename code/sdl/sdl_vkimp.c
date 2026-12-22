@@ -62,7 +62,13 @@ void VKimp_Minimize(void) {
 
 
 
+/* 0x0 while minimised: SDL on Windows keeps reporting the last size then. */
 void VKimp_GetDrawableSize(int* out_width, int* out_height) {
+    if (SDL_GetWindowFlags(SDL_window) & SDL_WINDOW_MINIMIZED) {
+        *out_width  = 0;
+        *out_height = 0;
+        return;
+    }
     SDL_Vulkan_GetDrawableSize(SDL_window, out_width, out_height);
 }
 
