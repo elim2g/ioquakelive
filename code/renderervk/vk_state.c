@@ -76,6 +76,13 @@ static struct {
 
     // --- What the command buffer holds, valid since the frame began ---
     VkPipeline   pipeline;
+    vkPipelineKey_t lastKey;            // the key s.pipeline was looked up with
+    qboolean     lastKeyValid;
+    VkBuffer     boundVertexBuffers[ATTR_INDEX_COUNT];
+    VkDeviceSize boundVertexOffsets[ATTR_INDEX_COUNT];
+    int          boundFirst, boundLast;  // the binding range bound last, or -1
+    VkBuffer     boundIndexBuffer;
+    VkDeviceSize boundIndexOffset;
     VkPipelineLayout pushedLayout;
     uint32_t     pushedTexturesVersion;
     VkBuffer     pushedBlockBuffer;
@@ -160,6 +167,10 @@ void vk_state_shutdown(void) {
 void vk_state_frame_begun(void) {
     s.scope         = qfalse;
     s.pipeline      = VK_NULL_HANDLE;
+    s.lastKeyValid  = qfalse;
+    s.boundFirst    = -1;
+    s.boundLast     = -1;
+    s.boundIndexBuffer = VK_NULL_HANDLE;
     s.pushedLayout  = VK_NULL_HANDLE;
     s.dynamicValid  = qfalse;
     s.tessReady     = qfalse;
@@ -673,8 +684,13 @@ static void vk_bind_vertex_inputs(VkCommandBuffer in_cmd, const vkProgram_t* in_
         }
     }
 
-    if (first >= 0) {
+    // the command buffer keeps bindings across draws and pipelines: rebind only what changed
+    if (first >= 0 && (first != s.boundFirst || last != s.boundLast || memcmp(buffers + first, s.boundVertexBuffers + first, (last - first + 1) * sizeof(VkBuffer)) || memcmp(offsets + first, s.boundVertexOffsets + first, (last - first + 1) * sizeof(VkDeviceSize)))) {
         vkCmdBindVertexBuffers(in_cmd, first, last - first + 1, buffers + first, offsets + first);
+        Com_Memcpy(s.boundVertexBuffers + first, buffers + first, (last - first + 1) * sizeof(VkBuffer));
+        Com_Memcpy(s.boundVertexOffsets + first, offsets + first, (last - first + 1) * sizeof(VkDeviceSize));
+        s.boundFirst = first;
+        s.boundLast  = last;
     }
 }
 
@@ -928,7 +944,14 @@ void vk_draw_elements(int in_numIndexes, int in_firstIndex, int in_baseVertex) {
 
     vk_bind_vertex_inputs(cmd, program, &key);
 
-    pipeline = vk_pipeline_get(&key);
+    // consecutive draws mostly share their state: skip the cache lookup then
+    if (s.lastKeyValid && !memcmp(&key, &s.lastKey, sizeof(key))) {
+        pipeline = s.pipeline;
+    } else {
+        pipeline       = vk_pipeline_get(&key);
+        s.lastKey      = key;
+        s.lastKeyValid = qtrue;
+    }
     if (pipeline != s.pipeline) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         vk_stats_count(VK_STATS_PIPELINE_BINDS);
@@ -938,12 +961,22 @@ void vk_draw_elements(int in_numIndexes, int in_firstIndex, int in_baseVertex) {
     vk_apply_dynamic_state(cmd);
     vk_push_descriptors(cmd, program);
 
-    if (s.vao == tess.vao) {
-        vkCmdBindIndexBuffer(cmd, s.tessIndexBuffer, s.tessIndexOffset, VK_INDEX_TYPE_UINT16);
-    } else if (s.vao == s.ringVao) {
-        vkCmdBindIndexBuffer(cmd, s.ringIndexBuffer, s.ringIndexOffset, VK_INDEX_TYPE_UINT16);
-    } else {
-        vkCmdBindIndexBuffer(cmd, vk_buffers[s.vao->indexesIBO].buffer, 0, VK_INDEX_TYPE_UINT16);
+    {
+        VkBuffer     indexBuffer = vk_buffers[s.vao->indexesIBO].buffer;
+        VkDeviceSize indexOffset = 0;
+
+        if (s.vao == tess.vao) {
+            indexBuffer = s.tessIndexBuffer;
+            indexOffset = s.tessIndexOffset;
+        } else if (s.vao == s.ringVao) {
+            indexBuffer = s.ringIndexBuffer;
+            indexOffset = s.ringIndexOffset;
+        }
+        if (indexBuffer != s.boundIndexBuffer || indexOffset != s.boundIndexOffset) {
+            vkCmdBindIndexBuffer(cmd, indexBuffer, indexOffset, VK_INDEX_TYPE_UINT16);
+            s.boundIndexBuffer = indexBuffer;
+            s.boundIndexOffset = indexOffset;
+        }
     }
 
     vkCmdDrawIndexed(cmd, in_numIndexes, 1, in_firstIndex, in_baseVertex, 0);
