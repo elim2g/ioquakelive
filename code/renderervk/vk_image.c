@@ -395,7 +395,7 @@ static VkFormat vk_format_from_gl(int in_internalFormat) {
         case GL_DEPTH_COMPONENT32_ARB:
         case GL_DEPTH_COMPONENT:                  return VK_FORMAT_D32_SFLOAT;
         default:
-            ri.Printf(PRINT_WARNING, "Vulkan: GL internal format 0x%x has no Vulkan equivalent, using RGBA8\n", in_internalFormat);
+            ri.Printf(PRINT_WARNING, "Vulkan: GL internal format 0x%x has no Vulkan equivalent, using RGBA8\n", (unsigned)in_internalFormat);
             return VK_FORMAT_R8G8B8A8_UNORM;
     }
 }
@@ -407,7 +407,7 @@ static VkFormat vk_depth_stencil_format(void) {
     VkFormatProperties    props;
     int                   i;
 
-    for (i = 0; i < ARRAY_LEN(candidates); i++) {
+    for (i = 0; i < VK_ARRAY_LEN(candidates); i++) {
         vkGetPhysicalDeviceFormatProperties(vk.physicalDevice, candidates[i], &props);
         if (props.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) {
             return candidates[i];
@@ -420,7 +420,7 @@ static VkFormat vk_depth_stencil_format(void) {
 
 
 /* Creates an image in a new slot. Contents are undefined until uploaded or rendered. */
-int vk_image_create(int in_width, int in_height, int in_mips, int in_internalFormat, int in_vkFlags) {
+int vk_image_create(int in_width, int in_height, int in_mips, int in_internalFormat, uint32_t in_vkFlags) {
     VkImageUsageFlags  usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     VkComponentMapping coverage = {VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_R};
     VkFormat           format = vk_format_from_gl(in_internalFormat);
@@ -462,7 +462,7 @@ void vk_image_destroy(int in_slot) {
 
 
 /* Creates the Vulkan image behind an image_t. */
-void vk_image_alloc(image_t* io_image, int in_width, int in_height, int in_mips, int in_internalFormat, int in_vkFlags) {
+void vk_image_alloc(image_t* io_image, int in_width, int in_height, int in_mips, int in_internalFormat, uint32_t in_vkFlags) {
     vk_image_free(io_image);
     io_image->texnum = vk_image_create(in_width, in_height, in_mips, in_internalFormat, in_vkFlags);
     vk_state_textures_changed();
@@ -522,7 +522,7 @@ void vk_image_upload(image_t* in_image, int in_face, int in_mip, int in_x, int i
     }
     if (!image->expandCoverage && (image->format == VK_FORMAT_R8G8B8A8_UNORM || image->format == VK_FORMAT_R8G8B8A8_SRGB)) {
         if (in_dataFormat != GL_RGBA || in_dataType != GL_UNSIGNED_BYTE) {
-            ri.Error(ERR_DROP, "vk_image_upload: %s: unsupported source format 0x%x/0x%x", in_image->imgName, in_dataFormat, in_dataType);
+            ri.Error(ERR_DROP, "vk_image_upload: %s: unsupported source format 0x%x/0x%x", in_image->imgName, (unsigned)in_dataFormat, (unsigned)in_dataType);
         }
     }
 
@@ -675,7 +675,7 @@ static void vk_mip_barrier(VkCommandBuffer in_cmd, const vkImage_t* in_image, ui
 void vk_image_generate_mips(VkCommandBuffer in_cmd, int in_slot) {
     vkImage_t* image = &vk_images[in_slot];
     uint32_t   mip;
-    int32_t    width = (int32_t)image->width, height = (int32_t)image->height;
+    int        width = image->width, height = image->height;
 
     if (image->mipLevels < 2) {
         return;
@@ -686,7 +686,7 @@ void vk_image_generate_mips(VkCommandBuffer in_cmd, int in_slot) {
 
     for (mip = 1; mip < image->mipLevels; mip++) {
         VkImageBlit blit = {0};
-        int32_t     mipWidth = MAX(width >> 1, 1), mipHeight = MAX(height >> 1, 1);
+        int         mipWidth = MAX(width >> 1, 1), mipHeight = MAX(height >> 1, 1);
 
         blit.srcSubresource.aspectMask = image->aspect;
         blit.srcSubresource.mipLevel   = mip - 1;

@@ -49,7 +49,7 @@ static qboolean vk_device_has_extension(VkPhysicalDevice in_device, const char* 
         return qfalse;
     }
 
-    props = ri.Malloc(count * sizeof(*props));
+    props = ri.Malloc((int)(count * sizeof(*props)));
     vkEnumerateDeviceExtensionProperties(in_device, NULL, &count, props);
     for (i = 0; i < count && !found; i++) {
         found = !strcmp(props[i].extensionName, in_name);
@@ -71,7 +71,7 @@ static uint32_t vk_find_queue_family(VkPhysicalDevice in_device) {
     uint32_t                i;
 
     vkGetPhysicalDeviceQueueFamilyProperties(in_device, &count, NULL);
-    count = MIN(count, ARRAY_LEN(families));
+    count = MIN(count, (uint32_t)ARRAY_LEN(families));
     vkGetPhysicalDeviceQueueFamilyProperties(in_device, &count, families);
 
     for (i = 0; i < count; i++) {
@@ -181,7 +181,7 @@ static VkPhysicalDevice vk_select_physical_device(void) {
     const char*       reason;
 
     vkEnumeratePhysicalDevices(vk.instance, &count, NULL);
-    count = MIN(count, ARRAY_LEN(devices));
+    count = MIN(count, (uint32_t)ARRAY_LEN(devices));
     vkEnumeratePhysicalDevices(vk.instance, &count, devices);
 
     if (r_vkDevice->integer >= 0) {

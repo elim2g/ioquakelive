@@ -17,7 +17,7 @@ static VkSurfaceFormatKHR vk_choose_surface_format(void) {
     uint32_t           i;
 
     VK_CHECK(vkGetPhysicalDeviceSurfaceFormatsKHR(vk.physicalDevice, vk.surface, &count, NULL));
-    count = MIN(count, ARRAY_LEN(formats));
+    count = MIN(count, (uint32_t)ARRAY_LEN(formats));
     vkGetPhysicalDeviceSurfaceFormatsKHR(vk.physicalDevice, vk.surface, &count, formats);  // VK_INCOMPLETE is fine
     if (!count) {
         ri.Error(ERR_FATAL, "Vulkan: the window surface offers no formats");
@@ -50,7 +50,7 @@ static VkPresentModeKHR vk_choose_present_mode(qboolean in_vsync) {
     }
 
     VK_CHECK(vkGetPhysicalDeviceSurfacePresentModesKHR(vk.physicalDevice, vk.surface, &count, NULL));
-    count = MIN(count, ARRAY_LEN(modes));
+    count = MIN(count, (uint32_t)ARRAY_LEN(modes));
     vkGetPhysicalDeviceSurfacePresentModesKHR(vk.physicalDevice, vk.surface, &count, modes);  // VK_INCOMPLETE is fine
     for (i = 0; i < count; i++) {
         hasImmediate |= modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR;
@@ -79,7 +79,7 @@ static VkCompositeAlphaFlagBitsKHR vk_choose_composite_alpha(VkCompositeAlphaFla
     };
     int i;
 
-    for (i = 0; i < ARRAY_LEN(preference); i++) {
+    for (i = 0; i < VK_ARRAY_LEN(preference); i++) {
         if (in_supported & preference[i]) {
             return preference[i];
         }
@@ -138,8 +138,8 @@ void vk_create_swapchain(int in_width, int in_height, qboolean in_vsync) {
     if (caps.currentExtent.width != UINT32_MAX) {
         extent = caps.currentExtent;
     } else {
-        extent.width  = Com_Clamp(caps.minImageExtent.width, caps.maxImageExtent.width, in_width);
-        extent.height = Com_Clamp(caps.minImageExtent.height, caps.maxImageExtent.height, in_height);
+        extent.width  = MAX(caps.minImageExtent.width, MIN(caps.maxImageExtent.width, (uint32_t)in_width));
+        extent.height = MAX(caps.minImageExtent.height, MIN(caps.maxImageExtent.height, (uint32_t)in_height));
     }
 
     vk_destroy_swapchain_views();

@@ -17,7 +17,38 @@
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 1
 #include "vk_mem_alloc.h"
 
+/*
+ * Integer types.
+ * uint32_t: a plain count, size or index read from Vulkan or SPIR-V, any copy
+ * of one, a count built up to fill a Vulkan structure, Vulkan enum values
+ * kept in fixed-width fields (the pipeline key and the state that fills it),
+ * bit masks, and counters allowed to wrap. vk_spirv.c works in SPIR-V's
+ * words throughout.
+ * int: everything else: the front end's counts and sizes, GL enums and
+ * bitfields (GLenum appears only in vk_qgl.c's GL signatures), image, buffer
+ * and program slots (the front end keeps them in unsigned fields such as
+ * texnum and vertexesVBO), #define and enum bounds, and the renderer's own
+ * bookkeeping, with -1 for a missing index. Vulkan's signed offsets are
+ * int32_t, the same type.
+ * Vulkan's own types (VkDeviceSize, Vk*Flags, enums), frame numbers
+ * (uint64_t) and other libraries' types (size_t, long, SDL's) keep theirs.
+ *
+ * A loop index takes the type of its bound. Conversions between 32-bit types
+ * are implicit, except a comparison or the two sides of ?: mixing
+ * signedness, which are cast (an int constant needs none; -Wsign-compare
+ * enforces this). MIN and MAX take their wider operand's type, so ARRAY_LEN
+ * (a size_t) next to a 32-bit count is cast to the count's type. A wider
+ * value (size_t, ptrdiff_t, long, uint64_t) narrowed to 32 bits is cast to
+ * the type it goes into, unless it is a constant. A byte count or offset
+ * that could pass INT_MAX is computed in size_t (VkDeviceSize for a Vulkan
+ * one) by widening its first operand; a product with sizeof already is. A
+ * printf argument is cast to its format's type when they differ, and an enum
+ * always is: its underlying type is the compiler's choice.
+ */
+#define VK_ARRAY_LEN(x) ((int)ARRAY_LEN(x))  // ARRAY_LEN (a size_t) for an int index or count
+
 #define VK_MAX_FRAMES_IN_FLIGHT   3
+#define VK_MAX_TMUS               16
 #define VK_MAX_SWAPCHAIN_IMAGES   8
 #define VK_MAX_IMAGES             4096
 #define VK_MAX_BUFFERS            8192
@@ -143,7 +174,7 @@ typedef enum {
     VK_DELETE_BUFFER_SLOT
 } vkDeleteType_t;
 
-void vk_defer_delete(vkDeleteType_t in_type, uint64_t in_handle);
+void vk_defer_delete(vkDeleteType_t in_type, int in_slot);
 void vk_run_deletions(qboolean in_all);
 
 // --- Frames (vk_frame.c) ---

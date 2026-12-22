@@ -134,7 +134,7 @@ static void VKimp_DetectAvailableModes(void) {
         return;
     }
 
-    modes = SDL_calloc((size_t)numSDLModes, sizeof(SDL_Rect));
+    modes = SDL_calloc(numSDLModes, sizeof(SDL_Rect));
     if (!modes) {
         ri.Error(ERR_FATAL, "Out of memory");
     }
@@ -176,12 +176,12 @@ static void VKimp_DetectAvailableModes(void) {
     }
 
     for (i = 0; i < numModes; i++) {
-        const char* newModeString = va("%ux%u ", modes[i].w, modes[i].h);
+        const char* newModeString = va("%dx%d ", modes[i].w, modes[i].h);
 
-        if (strlen(newModeString) < (int)sizeof(buf) - strlen(buf)) {
+        if (strlen(newModeString) < sizeof(buf) - strlen(buf)) {
             Q_strcat(buf, sizeof(buf), newModeString);
         } else {
-            ri.Printf(PRINT_WARNING, "Skipping mode %ux%u, buffer too small\n", modes[i].w, modes[i].h);
+            ri.Printf(PRINT_WARNING, "Skipping mode %dx%d, buffer too small\n", modes[i].w, modes[i].h);
         }
     }
 
@@ -379,10 +379,7 @@ static void VKimp_FillConfig(void) {
     glConfig.colorBits           = 24;
     glConfig.depthBits           = 24;
     glConfig.stencilBits         = 0;  // stencil passes (r_measureOverdraw, stencil shadows) aren't supported
-    glConfig.maxTextureSize      = props->limits.maxImageDimension2D;
-    glConfig.numTextureUnits     = 8;
     glConfig.textureCompression  = TC_NONE;
-    glConfig.textureEnvAddAvailable = qtrue;
 
     Q_strncpyz(glConfig.vendor_string, "Vulkan", sizeof(glConfig.vendor_string));
     Q_strncpyz(glConfig.renderer_string, props->deviceName, sizeof(glConfig.renderer_string));

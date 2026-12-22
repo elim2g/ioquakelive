@@ -48,14 +48,14 @@ typedef struct {
     uint32_t              blockSize;   // 0 when the program has no loose uniforms
     VkShaderStageFlags    blockStages;
     byte*                 block;
-    int                   numMembers;
+    uint32_t              numMembers;
     vkProgramMember_t     members[VK_PROGRAM_MAX_MEMBERS];
     qboolean              dirty;
     VkBuffer              uploadedBuffer;  // where the block was last uploaded this frame
     VkDeviceSize          uploadedOffset;
     uint64_t              uploadedFrame;
 
-    int                   numSamplers;
+    uint32_t              numSamplers;
     vkProgramSampler_t    samplers[VK_PROGRAM_MAX_SAMPLERS];
     qboolean              samplersDirty;
 
@@ -69,10 +69,10 @@ typedef struct {
     int      program;
     uint32_t vertexFormats[ATTR_INDEX_COUNT];  // VkFormat per vertex input location; 0 when unused
     uint32_t vertexStrides[ATTR_INDEX_COUNT];
-    uint32_t blendEnable;
-    uint32_t blendSrc, blendDst;               // GL blend factor enums
+    qboolean blendEnable;
+    int      blendSrc, blendDst;               // GL blend factor enums
     uint32_t colorMask;                        // 4 bits, RGBA
-    uint32_t polygonLine;
+    qboolean polygonLine;
     uint32_t numColorFormats;
     uint32_t colorFormats[VK_MAX_COLOR_ATTACHMENTS];
     uint32_t depthFormat;

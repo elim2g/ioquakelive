@@ -1293,7 +1293,7 @@ endef
 
 define DO_RVK_CC
 $(echo_cmd) "RVK_CC $<"
-$(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(RVK_CFLAGS) $(OPTIMIZE) -o $@ -c $<
+$(Q)$(CC) $(SHLIBCFLAGS) $(CFLAGS) $(CLIENT_CFLAGS) $(RVK_CFLAGS) $(RVK_WARNFLAGS) $(OPTIMIZE) -o $@ -c $<
 endef
 
 # VMA is the one C++ unit; it needs C++17 for aligned_alloc. Drop the C-only warnings CFLAGS carries
@@ -2449,6 +2449,11 @@ $(B)/renderervk/%.o: $(VOLKDIR)/%.c
 
 $(B)/renderervk/%.o: $(RVKDIR)/%.c
 	$(DO_RVK_CC)
+
+# The Vulkan back end's own files (not the forked front end): see the
+# integer-type rule in vk_local.h
+$(B)/renderervk/vk_%.o: RVK_WARNFLAGS = -Wsign-compare
+$(B)/renderervk/sdl_vkimp.o: RVK_WARNFLAGS = -Wsign-compare
 
 $(B)/renderervk/%.o: $(RVKDIR)/%.cpp
 	$(DO_RVK_CXX)

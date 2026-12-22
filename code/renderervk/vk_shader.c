@@ -25,7 +25,7 @@ static void vk_normalize_defines(const char* in_defines, char* out_key, int in_s
     const char* p = in_defines;
     int         i, j;
 
-    while (p && *p && numLines < ARRAY_LEN(lines)) {
+    while (p && *p && numLines < VK_ARRAY_LEN(lines)) {
         const char* end = strchr(p, '\n');
         const char* start = p;
         int         len;
@@ -158,10 +158,21 @@ static VkShaderModule vk_create_module(const uint32_t* in_code, size_t in_size) 
 
 
 
+/* Forgets which GL uniform maps to which block member or sampler, until they are bound again. */
+static void vk_program_unbind_uniforms(vkProgram_t* io_program) {
+    int u;
+
+    for (u = 0; u < UNIFORM_COUNT; u++) {
+        io_program->uniformMember[u]  = -1;
+        io_program->uniformSampler[u] = -1;
+    }
+}
+
+
+
 /* Adds one stage's samplers to the program, merging those both stages use. */
 static void vk_program_add_samplers(vkProgram_t* io_program, const vkSpirvReflection_t* in_refl, VkShaderStageFlags in_stage) {
-    uint32_t i;
-    int      j;
+    uint32_t i, j;
 
     for (i = 0; i < in_refl->numSamplers; i++) {
         const vkSpirvSampler_t* src = &in_refl->samplers[i];
@@ -202,8 +213,8 @@ static void vk_program_create_layout(vkProgram_t* io_program) {
     VkDescriptorSetLayoutBinding    bindings[VK_PROGRAM_MAX_SAMPLERS + 1];
     VkDescriptorSetLayoutCreateInfo setInfo = {0};
     VkPipelineLayoutCreateInfo      layoutInfo = {0};
-    int                             numBindings = 0;
-    int                             i;
+    uint32_t                        numBindings = 0;
+    uint32_t                        i;
 
     Com_Memset(bindings, 0, sizeof(bindings));
 
@@ -242,7 +253,7 @@ static void vk_program_create_layout(vkProgram_t* io_program) {
  * permutation and configuration #defines). The SPIR-V must have been built;
  * a missing combination is a build/runtime mismatch and fatal.
  */
-qboolean vk_program_create(shaderProgram_t* io_program, const char* in_name, const char* in_defines, int in_attribs) {
+qboolean vk_program_create(shaderProgram_t* io_program, const char* in_name, const char* in_defines, uint32_t in_attribs) {
     static vkSpirvReflection_t vsRefl, fsRefl;  // large; renderer init is single-threaded
     const vkShaderBinary_t*    binary;
     vkProgram_t*               program = NULL;
@@ -263,13 +274,10 @@ qboolean vk_program_create(shaderProgram_t* io_program, const char* in_name, con
         program = &vk_programs[index];
         if (program->inUse && !program->bound && program->binary == binary) {
             Com_Memset(program->block, 0, program->blockSize);
-            for (i = 0; i < (uint32_t)program->numSamplers; i++) {
+            for (i = 0; i < program->numSamplers; i++) {
                 program->samplers[i].tmu = 0;
             }
-            for (i = 0; i < UNIFORM_COUNT; i++) {
-                program->uniformMember[i]  = -1;
-                program->uniformSampler[i] = -1;
-            }
+            vk_program_unbind_uniforms(program);
             program->dirty         = qtrue;
             program->samplersDirty = qtrue;
             program->bound         = qtrue;
@@ -307,7 +315,7 @@ qboolean vk_program_create(shaderProgram_t* io_program, const char* in_name, con
         const vkSpirvReflection_t* refl = vsRefl.hasBlock ? &vsRefl : &fsRefl;
 
         program->blockBinding = refl->blockBinding;
-        program->blockSize    = (refl->blockSize + 15) & ~15;
+        program->blockSize    = (refl->blockSize + 15) & ~15u;
         program->blockStages  = (vsRefl.hasBlock ? VK_SHADER_STAGE_VERTEX_BIT : 0) | (fsRefl.hasBlock ? VK_SHADER_STAGE_FRAGMENT_BIT : 0);
         program->numMembers   = refl->numMembers;
         for (i = 0; i < refl->numMembers; i++) {
@@ -327,10 +335,7 @@ qboolean vk_program_create(shaderProgram_t* io_program, const char* in_name, con
         program->attribMask |= 1u << vsRefl.inputs[i].location;
     }
 
-    for (i = 0; i < UNIFORM_COUNT; i++) {
-        program->uniformMember[i]  = -1;
-        program->uniformSampler[i] = -1;
-    }
+    vk_program_unbind_uniforms(program);
 
     program->vs = vk_create_module(binary->vs, binary->vsSize);
     program->fs = vk_create_module(binary->fs, binary->fsSize);
@@ -386,7 +391,7 @@ void vk_shader_shutdown(void) {
  */
 qboolean vk_program_bind_uniform(shaderProgram_t* io_program, int in_uniformNum, const char* in_name) {
     vkProgram_t* program = &vk_programs[io_program->program];
-    int          i;
+    uint32_t     i;
 
     for (i = 0; i < program->numMembers; i++) {
         if (!strcmp(program->members[i].name, in_name)) {
@@ -428,7 +433,7 @@ void vk_program_set_uniform(shaderProgram_t* io_program, int in_uniformNum, cons
     }
 
     member = &program->members[index];
-    stride = member->stride ? member->stride : in_elemBytes;
+    stride = member->stride ? (int)member->stride : in_elemBytes;  // SPIR-V's layout, in the GL caller's int
 
     if (stride * (in_count - 1) + in_elemBytes > (int)member->size) {
         ri.Error(ERR_DROP, "Vulkan: program %s: uniform %s written past its size", program->name, member->name);
@@ -467,7 +472,7 @@ void vk_shader_check_constants(void) {
     };
     int i, j;
 
-    for (i = 0; i < ARRAY_LEN(expected); i++) {
+    for (i = 0; i < VK_ARRAY_LEN(expected); i++) {
         for (j = 0; j < vk_numShaderConstants; j++) {
             if (!strcmp(vk_shaderConstants[j].name, expected[i].name)) {
                 break;

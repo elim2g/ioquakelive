@@ -14,7 +14,7 @@ vkState_t vk;
 
 static cvar_t* r_vkValidation;
 
-static uint32_t s_validationErrors;
+static int      s_validationErrors;
 static void*    s_vulkanLibrary;                  // set only when opened here, not by volk
 static char     s_vulkanLibraryPath[MAX_OSPATH];  // what SDL must load too
 
@@ -33,7 +33,7 @@ static VkResult vk_load_library(void) {
     };
     int i;
 
-    for (i = 0; i < ARRAY_LEN(bundled); i++) {
+    for (i = 0; i < VK_ARRAY_LEN(bundled); i++) {
         PFN_vkGetInstanceProcAddr getInstanceProcAddr;
 
         s_vulkanLibrary = dlopen(bundled[i], RTLD_NOW | RTLD_LOCAL);
@@ -123,7 +123,7 @@ static qboolean vk_instance_has_layer(const char* in_name) {
         return qfalse;
     }
 
-    layers = ri.Malloc(count * sizeof(*layers));
+    layers = ri.Malloc((int)(count * sizeof(*layers)));
     vkEnumerateInstanceLayerProperties(&count, layers);
     for (i = 0; i < count && !found; i++) {
         found = !strcmp(layers[i].layerName, in_name);
@@ -167,7 +167,7 @@ static VkResult vk_try_create_instance(const char** in_extensions, uint32_t in_n
     VkResult               result;
 
     vkEnumerateInstanceExtensionProperties(NULL, &numAvailable, NULL);
-    available = ri.Malloc((numAvailable ? numAvailable : 1) * sizeof(*available));
+    available = ri.Malloc((int)((numAvailable ? numAvailable : 1) * sizeof(*available)));
     vkEnumerateInstanceExtensionProperties(NULL, &numAvailable, available);
 
     // two slots stay free for the portability and debug extensions below
@@ -253,7 +253,7 @@ qboolean vk_probe(void) {
     volkLoadInstanceOnly(instance);
 
     vkEnumeratePhysicalDevices(instance, &numDevices, NULL);
-    devices = ri.Malloc((numDevices ? numDevices : 1) * sizeof(*devices));
+    devices = ri.Malloc((int)((numDevices ? numDevices : 1) * sizeof(*devices)));
     vkEnumeratePhysicalDevices(instance, &numDevices, devices);
 
     for (i = 0; i < numDevices; i++) {
@@ -330,7 +330,7 @@ void vk_destroy_instance(void) {
     if (vk.debugMessenger) {
         vkDestroyDebugUtilsMessengerEXT(vk.instance, vk.debugMessenger, NULL);
         vk.debugMessenger = VK_NULL_HANDLE;
-        ri.Printf(PRINT_ALL, "Vulkan: %u validation errors this session\n", s_validationErrors);
+        ri.Printf(PRINT_ALL, "Vulkan: %d validation errors this session\n", s_validationErrors);
     }
 
     if (vk.instance) {

@@ -79,6 +79,10 @@ typedef struct {
 #define SPV_OPCODE(insn)  ((insn)[0] & 0xffffu)
 #define SPV_WORDS(insn)   ((insn)[0] >> 16)
 
+#if defined(__GNUC__)
+static int spv_fail(spvContext_t* io_ctx, const char* in_fmt, ...) __attribute__((format(printf, 2, 3)));
+#endif
+
 static int spv_fail(spvContext_t* io_ctx, const char* in_fmt, ...) {
     va_list args;
 
@@ -413,7 +417,7 @@ static int spv_block_size(spvContext_t* io_ctx, uint32_t in_id, uint32_t in_matr
 static int spv_reflect_block(spvContext_t* io_ctx, const uint32_t* in_var, uint32_t in_struct, vkSpirvReflection_t* io_refl) {
     const uint32_t* type = io_ctx->words + io_ctx->defs[in_struct];
     uint32_t        numMembers = SPV_WORDS(type) - 2;
-    uint32_t        hasOffset[VK_SPIRV_MAX_MEMBERS];
+    int             hasOffset[VK_SPIRV_MAX_MEMBERS];
     uint32_t        off;
     uint32_t        i;
 

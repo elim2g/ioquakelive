@@ -79,7 +79,7 @@ void VK_InitRenderer(void) {
 
         glConfig.textureEnvAddAvailable = qtrue;
         glConfig.maxTextureSize         = vk.deviceProperties.limits.maxImageDimension2D;
-        glConfig.numTextureUnits        = 16;
+        glConfig.numTextureUnits        = VK_MAX_TMUS;
     }
 
     VK_FillRefConfig();

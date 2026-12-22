@@ -48,9 +48,9 @@ void vk_stats_count(vkStatsCounter_t in_counter);
 #define VK_IMAGE_COVERAGE      0x08  // single channel read as (1,1,1,R): the font atlas
 #define VK_IMAGE_STENCIL       0x10
 
-int  vk_image_create(int in_width, int in_height, int in_mips, int in_internalFormat, int in_vkFlags);
+int  vk_image_create(int in_width, int in_height, int in_mips, int in_internalFormat, uint32_t in_vkFlags);
 void vk_image_destroy(int in_slot);
-void vk_image_alloc(image_t* io_image, int in_width, int in_height, int in_mips, int in_internalFormat, int in_vkFlags);
+void vk_image_alloc(image_t* io_image, int in_width, int in_height, int in_mips, int in_internalFormat, uint32_t in_vkFlags);
 void vk_image_upload(image_t* in_image, int in_face, int in_mip, int in_x, int in_y, int in_width, int in_height, int in_dataFormat, int in_dataType, int in_rowLength, const void* in_data);
 void vk_image_upload_compressed(image_t* in_image, int in_face, int in_mip, int in_x, int in_y, int in_width, int in_height, const void* in_data, int in_size);
 void vk_image_free(image_t* io_image);
@@ -89,7 +89,7 @@ void vk_blit_fbo(FBO_t* in_src, const int in_srcBox[4], FBO_t* in_dst, const int
 
 // --- Programs (vk_shader.c) ---
 void     vk_shader_check_coverage(void);  // after GLSL_InitGPUShaders: warns if build_shaders.py and tr_glsl.c disagree
-qboolean vk_program_create(shaderProgram_t* io_program, const char* in_name, const char* in_defines, int in_attribs);
+qboolean vk_program_create(shaderProgram_t* io_program, const char* in_name, const char* in_defines, uint32_t in_attribs);
 void     vk_program_free(shaderProgram_t* io_program);
 qboolean vk_program_bind_uniform(shaderProgram_t* io_program, int in_uniformNum, const char* in_name);
 void     vk_program_set_uniform(shaderProgram_t* io_program, int in_uniformNum, const void* in_data, int in_elemBytes, int in_count);

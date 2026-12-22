@@ -16,7 +16,6 @@
 #include "vk_local.h"
 #include "vk_program.h"
 
-#define VK_MAX_TMUS        16
 #define VK_MAX_ATTACHMENTS (VK_MAX_COLOR_ATTACHMENTS + 1)
 
 static struct {
@@ -25,7 +24,7 @@ static struct {
     qboolean scope;
     int      scopeImages[VK_MAX_ATTACHMENTS];  // image slots attached in the scope
     int      numScopeImages;
-    uint32_t numColorFormats;
+    uint32_t numColorFormats;  // VkRenderingInfo's colour attachments
     uint32_t colorFormats[VK_MAX_COLOR_ATTACHMENTS];
     uint32_t depthFormat;
     uint32_t stencilFormat;
@@ -217,7 +216,7 @@ int vk_fbo_color_slot(const FBO_t* in_fbo, int in_index) {
     if (in_fbo->colorImage[in_index]) {
         return in_fbo->colorImage[in_index]->texnum;
     }
-    return (int)in_fbo->colorBuffers[in_index];
+    return in_fbo->colorBuffers[in_index];
 }
 
 
@@ -227,9 +226,9 @@ int vk_fbo_depth_slot(const FBO_t* in_fbo) {
         return in_fbo->depthImage->texnum;
     }
     if (in_fbo->packedDepthStencilBuffer) {
-        return (int)in_fbo->packedDepthStencilBuffer;
+        return in_fbo->packedDepthStencilBuffer;
     }
-    return (int)in_fbo->depthBuffer;
+    return in_fbo->depthBuffer;
 }
 
 
@@ -384,7 +383,7 @@ void vk_gl_enable(int in_cap, qboolean in_enable) {
         case GL_STENCIL_TEST:             // stencil passes (r_measureOverdraw, stencil shadows) aren't supported
             break;
         default:
-            ri.Error(ERR_DROP, "Vulkan: glEnable/glDisable of unsupported capability 0x%x", in_cap);
+            ri.Error(ERR_DROP, "Vulkan: glEnable/glDisable of unsupported capability 0x%x", (unsigned)in_cap);
     }
 }
 
@@ -792,7 +791,7 @@ static image_t* vk_texture_for_sampler(const vkProgramSampler_t* in_sampler) {
     int      i;
 
     if (image && image->texnum && vk_images[image->texnum].cube == in_sampler->cube) {
-        for (i = 0; i < s.numScopeImages && s.scopeImages[i] != image->texnum; i++)
+        for (i = 0; i < s.numScopeImages && s.scopeImages[i] != (int)image->texnum; i++)
             ;
         if (!s.scope || i == s.numScopeImages) {
             return image;
@@ -849,7 +848,7 @@ static void vk_push_descriptors(VkCommandBuffer in_cmd, vkProgram_t* in_program)
     VkDescriptorImageInfo  imageInfos[VK_PROGRAM_MAX_SAMPLERS];
     VkDescriptorBufferInfo bufferInfo;
     uint32_t               numWrites = 0;
-    int                    i;
+    uint32_t               i;
 
     // a changed block goes into the ring once; unchanged blocks reuse their last copy this frame
     if (in_program->blockSize && (in_program->dirty || in_program->uploadedFrame != vk.frameNumber)) {
@@ -1028,7 +1027,7 @@ void vk_read_pixels(FBO_t* in_fbo, int in_x, int in_y, int in_width, int in_heig
 
     // GL's readbacks here are 8-bit colour (screenshots, video) and float depth (flares)
     if (!depth && image->format != VK_FORMAT_R8G8B8A8_UNORM && image->format != VK_FORMAT_R8G8B8A8_SRGB && image->format != VK_FORMAT_B8G8R8A8_UNORM) {
-        ri.Printf(PRINT_WARNING, "Vulkan: can't read back colour format %d\n", image->format);
+        ri.Printf(PRINT_WARNING, "Vulkan: can't read back colour format %d\n", (int)image->format);
         return;
     }
 

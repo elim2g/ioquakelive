@@ -28,7 +28,7 @@ static cvar_t*           r_vkLogPipelineHitches;
 
 
 /* The cache file's header (VkPipelineCacheHeaderVersionOne) names this device and driver build. */
-static qboolean vk_pipeline_cache_matches(const void* in_data, long in_size) {
+static qboolean vk_pipeline_cache_matches(const void* in_data, uint32_t in_size) {
     const byte* data = in_data;
     uint32_t    headerSize, version, vendorID, deviceID;
 
@@ -41,7 +41,7 @@ static qboolean vk_pipeline_cache_matches(const void* in_data, long in_size) {
     Com_Memcpy(&vendorID, data + 8, 4);
     Com_Memcpy(&deviceID, data + 12, 4);
 
-    return headerSize >= 16 + VK_UUID_SIZE && headerSize <= (uint32_t)in_size && version == VK_PIPELINE_CACHE_HEADER_VERSION_ONE && vendorID == vk.deviceProperties.vendorID && deviceID == vk.deviceProperties.deviceID && !memcmp(data + 16, vk.deviceProperties.pipelineCacheUUID, VK_UUID_SIZE);
+    return headerSize >= 16 + VK_UUID_SIZE && headerSize <= in_size && version == VK_PIPELINE_CACHE_HEADER_VERSION_ONE && vendorID == vk.deviceProperties.vendorID && deviceID == vk.deviceProperties.deviceID && !memcmp(data + 16, vk.deviceProperties.pipelineCacheUUID, VK_UUID_SIZE);
 }
 
 
@@ -60,7 +60,7 @@ void vk_pipeline_init(void) {
     // only a cache this device wrote is offered to the driver (which checks it again)
     size = ri.FS_ReadFile(VK_PIPELINE_CACHE_FILE, &data);
     info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-    if (data && size > 0 && vk_pipeline_cache_matches(data, size)) {
+    if (data && size > 0 && vk_pipeline_cache_matches(data, (uint32_t)size)) {
         info.initialDataSize = size;
         info.pInitialData    = data;
     }
@@ -121,7 +121,7 @@ static uint32_t vk_pipeline_hash(const vkPipelineKey_t* in_key) {
 
 
 
-static VkBlendFactor vk_blend_factor(uint32_t in_glFactor) {
+static VkBlendFactor vk_blend_factor(int in_glFactor) {
     switch (in_glFactor) {
         case GL_ZERO:                return VK_BLEND_FACTOR_ZERO;
         case GL_ONE:                 return VK_BLEND_FACTOR_ONE;
@@ -159,6 +159,7 @@ static VkPipeline vk_pipeline_create(const vkPipelineKey_t* in_key) {
     VkFormat                               colorFormats[VK_MAX_COLOR_ATTACHMENTS];
     VkPipeline                             pipeline;
     uint32_t                               numInputs = 0;
+    int                                    attr;
     uint32_t                               i;
     // vk_state_set_fullscreen sets each of these too: keep them in step
     static const VkDynamicState            dynamicStates[] = {
@@ -185,16 +186,16 @@ static VkPipeline vk_pipeline_create(const vkPipelineKey_t* in_key) {
     stages[1].pName  = "main";
 
     // one binding per vertex input location
-    for (i = 0; i < ATTR_INDEX_COUNT; i++) {
-        if (!(program->attribMask & (1u << i))) {
+    for (attr = 0; attr < ATTR_INDEX_COUNT; attr++) {
+        if (!(program->attribMask & (1u << attr))) {
             continue;
         }
-        bindings[numInputs].binding   = i;
-        bindings[numInputs].stride    = in_key->vertexStrides[i];
+        bindings[numInputs].binding   = attr;
+        bindings[numInputs].stride    = in_key->vertexStrides[attr];
         bindings[numInputs].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-        attributes[numInputs].location = i;
-        attributes[numInputs].binding  = i;
-        attributes[numInputs].format   = in_key->vertexFormats[i];
+        attributes[numInputs].location = attr;
+        attributes[numInputs].binding  = attr;
+        attributes[numInputs].format   = in_key->vertexFormats[attr];
         attributes[numInputs].offset   = 0;
         numInputs++;
     }
@@ -235,7 +236,7 @@ static VkPipeline vk_pipeline_create(const vkPipelineKey_t* in_key) {
             attachment->alphaBlendOp        = VK_BLEND_OP_ADD;
         }
         attachment->colorWriteMask = in_key->colorMask;
-        colorFormats[i]            = (VkFormat)in_key->colorFormats[i];
+        colorFormats[i]            = in_key->colorFormats[i];
     }
 
     blend.sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -249,8 +250,8 @@ static VkPipeline vk_pipeline_create(const vkPipelineKey_t* in_key) {
     rendering.sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering.colorAttachmentCount    = in_key->numColorFormats;
     rendering.pColorAttachmentFormats = colorFormats;
-    rendering.depthAttachmentFormat   = (VkFormat)in_key->depthFormat;
-    rendering.stencilAttachmentFormat = (VkFormat)in_key->stencilFormat;
+    rendering.depthAttachmentFormat   = in_key->depthFormat;
+    rendering.stencilAttachmentFormat = in_key->stencilFormat;
 
     info.sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
     info.pNext               = &rendering;
@@ -280,7 +281,7 @@ static VkPipeline vk_pipeline_create(const vkPipelineKey_t* in_key) {
 /* The pipeline for a key, created on first use. */
 VkPipeline vk_pipeline_get(const vkPipelineKey_t* in_key) {
     uint32_t           hash = vk_pipeline_hash(in_key);
-    uint32_t           i;
+    int                i;
     vkPipelineEntry_t* entry;
 
     for (i = 0; i < VK_PIPELINE_HASH_SIZE; i++) {

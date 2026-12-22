@@ -22,7 +22,7 @@
 
 typedef struct {
     vkDeleteType_t type;
-    uint64_t       handle;
+    int            slot;
     uint64_t       frame;  // free once this frame has retired
 } vkDeletion_t;
 
@@ -464,12 +464,12 @@ void vk_wait_idle(void) {
  * frame being recorded, or the next one if none is (the open upload batch is
  * submitted with it).
  */
-void vk_defer_delete(vkDeleteType_t in_type, uint64_t in_handle) {
+void vk_defer_delete(vkDeleteType_t in_type, int in_slot) {
     vkDeletion_t* deletion;
 
     if (s_numDeletions == s_maxDeletions) {
         int           grown = s_maxDeletions ? s_maxDeletions * 2 : VK_INITIAL_DELETIONS;
-        vkDeletion_t* bigger = ri.Malloc(grown * sizeof(*bigger));
+        vkDeletion_t* bigger = ri.Malloc((int)(grown * sizeof(*bigger)));
 
         if (s_deletions) {
             Com_Memcpy(bigger, s_deletions, s_numDeletions * sizeof(*bigger));
@@ -481,7 +481,7 @@ void vk_defer_delete(vkDeleteType_t in_type, uint64_t in_handle) {
 
     deletion         = &s_deletions[s_numDeletions++];
     deletion->type   = in_type;
-    deletion->handle = in_handle;
+    deletion->slot   = in_slot;
     deletion->frame  = vk.recording ? vk.frameNumber : vk.frameNumber + 1;
 }
 
@@ -501,10 +501,10 @@ void vk_run_deletions(qboolean in_all) {
 
         switch (deletion->type) {
             case VK_DELETE_IMAGE_SLOT:
-                vk_image_release_slot((int)deletion->handle);
+                vk_image_release_slot(deletion->slot);
                 break;
             case VK_DELETE_BUFFER_SLOT:
-                vk_buffer_release((int)deletion->handle);
+                vk_buffer_release(deletion->slot);
                 break;
         }
     }

@@ -119,7 +119,7 @@ static void APIENTRY vkgl_GetIntegerv(GLenum pname, GLint* params) {
             *params = 1;  // vk_read_pixels and the uploads use tightly packed rows
             break;
         case GL_MAX_TEXTURE_SIZE:
-            *params = (GLint)vk.deviceProperties.limits.maxImageDimension2D;
+            *params = vk.deviceProperties.limits.maxImageDimension2D;
             break;
         default:
             ri.Printf(PRINT_DEVELOPER, "Vulkan: glGetIntegerv(0x%x) isn't emulated\n", pname);
