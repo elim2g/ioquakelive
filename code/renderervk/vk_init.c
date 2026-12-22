@@ -157,7 +157,20 @@ void VK_EndFrame(void) {
     vk_stats_mark(VK_STATS_BACKEND_DONE);
 
     if (tr.renderFbo && tr.renderFbo->colorImage[0]) {
-        vk_frame_present(tr.renderFbo->colorImage[0]->texnum);
+        int finalProgram = 0;
+
+        // colour correction: gamma and contrast here instead of the hardware ramp (R_ColorCorrectActive)
+        if (R_ColorCorrectActive() && tr.colorCorrectShader.program) {
+            vec4_t cc;
+
+            cc[0] = r_gamma->value > 0.0f ? 1.0f / r_gamma->value : 1.0f;
+            cc[1] = 1.0f;  // overbright is applied while shading, as in renderergl2
+            cc[2] = r_contrast->value;
+            cc[3] = 0.0f;
+            GLSL_SetUniformVec4(&tr.colorCorrectShader, UNIFORM_COLORCORRECT, cc);
+            finalProgram = tr.colorCorrectShader.program;
+        }
+        vk_frame_present(tr.renderFbo->colorImage[0]->texnum, finalProgram);
     } else {
         vk_frame_discard();
     }

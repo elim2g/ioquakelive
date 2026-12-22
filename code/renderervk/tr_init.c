@@ -193,6 +193,9 @@ cvar_t* r_textureMode;
 cvar_t* r_offsetFactor;
 cvar_t* r_offsetUnits;
 cvar_t* r_gamma;
+cvar_t* r_enablePostProcess;   // [QL]
+cvar_t* r_enableColorCorrect;  // [QL]
+cvar_t* r_contrast;            // [QL]
 cvar_t* r_intensity;
 cvar_t* r_lockpvs;
 cvar_t* r_noportals;
@@ -522,8 +525,8 @@ void RB_TakeScreenshot(int x, int y, int width, int height, char* fileName) {
 
     memcount = linelen * height;
 
-    // gamma correct
-    if (glConfig.deviceSupportsGamma)
+    // gamma correct ([QL] not with colour correction: captures are the frame before it)
+    if (glConfig.deviceSupportsGamma && !R_ColorCorrectActive())
         R_GammaCorrect(allbuf + offset, memcount);
 
     ri.FS_WriteFile(fileName, buffer, memcount + 18);
@@ -545,8 +548,8 @@ void RB_TakeScreenshotJPEG(int x, int y, int width, int height, char* fileName) 
     buffer = RB_ReadPixels(x, y, width, height, &offset, &padlen);
     memcount = (width * 3 + padlen) * height;
 
-    // gamma correct
-    if (glConfig.deviceSupportsGamma)
+    // gamma correct ([QL] not with colour correction: captures are the frame before it)
+    if (glConfig.deviceSupportsGamma && !R_ColorCorrectActive())
         R_GammaCorrect(buffer + offset, memcount);
 
     RE_SaveJPG(fileName, r_screenshotJpegQuality->integer, width, height, buffer + offset, padlen);
@@ -698,8 +701,8 @@ void R_LevelShot(void) {
         }
     }
 
-    // gamma correct
-    if (glConfig.deviceSupportsGamma) {
+    // gamma correct ([QL] not with colour correction: captures are the frame before it)
+    if (glConfig.deviceSupportsGamma && !R_ColorCorrectActive()) {
         R_GammaCorrect(buffer + 18, 128 * 128 * 3);
     }
 
@@ -904,8 +907,8 @@ const void* RB_TakeVideoFrameCmd(const void* data) {
 
     memcount = padwidth * cmd->height;
 
-    // gamma correct
-    if (glConfig.deviceSupportsGamma)
+    // gamma correct ([QL] not with colour correction: captures are the frame before it)
+    if (glConfig.deviceSupportsGamma && !R_ColorCorrectActive())
         R_GammaCorrect(cBuf, memcount);
 
     if (cmd->motionJpeg) {
@@ -1141,6 +1144,22 @@ void GfxMemInfo_f(void) {
 
 /*
 ===============
+R_ColorCorrectActive
+
+[QL] Gamma and contrast are applied by the final pass that writes the window
+(vk_frame_present), as Quake Live does by default, instead of the hardware
+gamma ramp: so a crash can't leave the desktop's ramp changed, and gamma works
+windowed. Overbright stays applied while shading, as in renderergl2, so the
+pass is an identity at r_gamma 1 and r_contrast 1. r_colorCorrectActive (read
+by cgame and ui to scale tints) stays 0 until overbright moves to the pass too.
+===============
+*/
+qboolean R_ColorCorrectActive(void) {
+    return r_enablePostProcess->integer && r_enableColorCorrect->integer;
+}
+
+/*
+===============
 R_PinShaderConfig
 
 [vk] The SPIR-V is built ahead of time for two sets of the cvars that choose
@@ -1348,6 +1367,10 @@ void R_Register(void) {
     r_swapInterval = ri.Cvar_Get("r_swapInterval", "0", CVAR_ARCHIVE);
 #endif
     r_gamma = ri.Cvar_Get("r_gamma", "1", CVAR_ARCHIVE);
+    // [QL] colour correction: gamma and contrast in a final pass instead of the hardware ramp
+    r_enablePostProcess = ri.Cvar_Get("r_enablePostProcess", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
+    r_enableColorCorrect = ri.Cvar_Get("r_enableColorCorrect", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
+    r_contrast = ri.Cvar_Get("r_contrast", "1.0", CVAR_ARCHIVE | CVAR_USERSAVE);
     r_facePlaneCull = ri.Cvar_Get("r_facePlaneCull", "1", CVAR_ARCHIVE);
 
     r_railWidth = ri.Cvar_Get("r_railWidth", "16", CVAR_ARCHIVE);

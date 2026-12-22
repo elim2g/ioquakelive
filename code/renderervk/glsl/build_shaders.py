@@ -295,6 +295,7 @@ def enumerate_programs(E, cv):
     add("down4x", "", pos_tex)
     add("bokeh", "", pos_tex)
     add("tonemap", "", pos_tex)
+    add("colorcorrect", "", 0)  # renderervk's final pass: a fullscreen triangle with no vertex input
     for i in range(2):
         add("calclevels4x", "#define FIRST_PASS\n" if not i else "", pos_tex)
 

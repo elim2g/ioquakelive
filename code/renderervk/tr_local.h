@@ -684,6 +684,8 @@ typedef enum {
 
     UNIFORM_BONEMATRIX,
 
+    UNIFORM_COLORCORRECT,  // [vk] 1 / gamma, overbright, contrast
+
     UNIFORM_COUNT
 } uniform_t;
 
@@ -1561,6 +1563,7 @@ typedef struct {
     shaderProgram_t down4xShader;
     shaderProgram_t bokehShader;
     shaderProgram_t tonemapShader;
+    shaderProgram_t colorCorrectShader;  // [vk] the final pass that writes the window
     shaderProgram_t calclevels4xShader[2];
     shaderProgram_t shadowmaskShader;
     shaderProgram_t ssaoShader;
@@ -1678,6 +1681,10 @@ extern cvar_t* r_nocurves;
 extern cvar_t* r_showcluster;
 
 extern cvar_t* r_gamma;
+extern cvar_t* r_enablePostProcess;   // [QL]
+extern cvar_t* r_enableColorCorrect;  // [QL]
+extern cvar_t* r_contrast;            // [QL]
+qboolean R_ColorCorrectActive(void);  // [vk]
 extern cvar_t* r_displayRefresh;  // optional display refresh option
 
 extern cvar_t* r_ext_framebuffer_object;

@@ -1202,6 +1202,11 @@ lighting range
 ================
 */
 void R_LightScaleTexture(byte* in, int inwidth, int inheight, qboolean only_gamma) {
+    // [QL] with colour correction, neither r_intensity nor software gamma touches textures
+    if (R_ColorCorrectActive()) {
+        return;
+    }
+
     if (only_gamma) {
         if (!glConfig.deviceSupportsGamma) {
             int i, c;
@@ -2822,7 +2827,8 @@ void R_SetColorMappings(void) {
         s_intensitytable[i] = j;
     }
 
-    if (glConfig.deviceSupportsGamma) {
+    // [QL] colour correction applies gamma in the final pass; the hardware ramp is left alone
+    if (glConfig.deviceSupportsGamma && !R_ColorCorrectActive()) {
         GLimp_SetGamma(s_gammatable, s_gammatable, s_gammatable);
     }
 }

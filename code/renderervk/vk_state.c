@@ -1179,3 +1179,28 @@ void vk_fbo_attachments_changed(FBO_t* in_fbo) {
         vk_state_end_scope();
     }
 }
+
+
+
+/* Every dynamic state a pipeline from vk_pipeline_get has, set for a fullscreen pass with no depth. */
+void vk_state_set_fullscreen(VkCommandBuffer in_cmd, uint32_t in_width, uint32_t in_height) {
+    VkViewport viewport = {0};
+    VkRect2D   scissor = {0};
+
+    viewport.width         = (float)in_width;
+    viewport.height        = (float)in_height;
+    viewport.maxDepth      = 1.0f;
+    scissor.extent.width   = in_width;
+    scissor.extent.height  = in_height;
+
+    vkCmdSetViewport(in_cmd, 0, 1, &viewport);
+    vkCmdSetScissor(in_cmd, 0, 1, &scissor);
+    vkCmdSetLineWidth(in_cmd, 1.0f);
+    vkCmdSetDepthBias(in_cmd, 0.0f, 0.0f, 0.0f);
+    vkCmdSetCullMode(in_cmd, VK_CULL_MODE_NONE);
+    vkCmdSetFrontFace(in_cmd, VK_FRONT_FACE_CLOCKWISE);
+    vkCmdSetDepthTestEnable(in_cmd, VK_FALSE);
+    vkCmdSetDepthWriteEnable(in_cmd, VK_FALSE);
+    vkCmdSetDepthCompareOp(in_cmd, VK_COMPARE_OP_ALWAYS);
+    vkCmdSetDepthBiasEnable(in_cmd, VK_FALSE);
+}

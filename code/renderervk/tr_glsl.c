@@ -155,6 +155,8 @@ static uniformInfo_t uniformsInfo[] =
         {"u_AlphaTest", GLSL_INT},
 
         {"u_BoneMatrix", GLSL_MAT16_BONEMATRIX},
+
+        {"u_ColorCorrect", GLSL_VEC4},  // [vk]
 };
 
 /*
@@ -824,6 +826,16 @@ void GLSL_InitGPUShaders(void) {
 
     numEtcShaders++;
 
+    // [vk] the final colour-correction pass (vk_frame_present draws it, binding its own image)
+    if (!GLSL_InitGPUShader(&tr.colorCorrectShader, "colorcorrect", 0, qtrue, "", qtrue, NULL, NULL)) {
+        ri.Error(ERR_FATAL, "Could not load colorcorrect shader!");
+    }
+
+    GLSL_InitUniforms(&tr.colorCorrectShader);
+    GLSL_FinishGPUShader(&tr.colorCorrectShader);
+
+    numEtcShaders++;
+
     for (i = 0; i < 2; i++) {
         attribs = ATTR_POSITION | ATTR_TEXCOORD;
         extradefines[0] = '\0';
@@ -990,6 +1002,7 @@ void GLSL_ShutdownGPUShaders(void) {
     GLSL_DeleteGPUShader(&tr.down4xShader);
     GLSL_DeleteGPUShader(&tr.bokehShader);
     GLSL_DeleteGPUShader(&tr.tonemapShader);
+    GLSL_DeleteGPUShader(&tr.colorCorrectShader);
 
     for (i = 0; i < 2; i++)
         GLSL_DeleteGPUShader(&tr.calclevels4xShader[i]);

@@ -94,6 +94,8 @@ extern vkImage_t vk_images[VK_MAX_IMAGES];
 
 int           vk_pipeline_count(void);
 int           vk_texel_size(VkFormat in_format);
+void          vk_state_set_fullscreen(VkCommandBuffer in_cmd, uint32_t in_width, uint32_t in_height);
+qboolean      vk_frame_present(int in_sourceImageSlot, int in_finalProgram);  // in_finalProgram 0: plain blit
 void          vk_state_textures_changed(void);
 struct FBO_s;
 int           vk_fbo_color_slot(const struct FBO_s* in_fbo, int in_index);  // image slot of an attachment, or 0
@@ -147,7 +149,6 @@ void vk_run_deletions(qboolean in_all);
 void            vk_create_frames(int in_count);
 void            vk_destroy_frames(void);
 VkCommandBuffer vk_frame_cmd(void);
-qboolean        vk_frame_present(int in_sourceImageSlot);
 void            vk_frame_discard(void);
 void            vk_wait_idle(void);
 

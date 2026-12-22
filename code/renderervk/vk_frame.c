@@ -14,6 +14,7 @@
 
 #include "tr_local.h"
 #include "vk_local.h"
+#include "vk_program.h"
 
 #define VK_INITIAL_DELETIONS 8192
 
@@ -169,13 +170,14 @@ static void vk_frame_finish(qboolean in_withImage) {
         cmdInfo.sType         = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
         cmdInfo.commandBuffer = frame->presentBuffer;
 
+        // the image is written by a blit or by the final draw
         waitInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
         waitInfo.semaphore = frame->imageAcquired;
-        waitInfo.stageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+        waitInfo.stageMask = VK_PIPELINE_STAGE_2_BLIT_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 
         signalInfo.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
         signalInfo.semaphore = vk.renderFinished[vk.imageIndex];
-        signalInfo.stageMask = VK_PIPELINE_STAGE_2_BLIT_BIT;
+        signalInfo.stageMask = VK_PIPELINE_STAGE_2_BLIT_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 
         submit.commandBufferInfoCount   = 1;
         submit.pCommandBufferInfos      = &cmdInfo;
@@ -195,16 +197,123 @@ static void vk_frame_finish(qboolean in_withImage) {
 
 
 
+/* Copies the source to the swapchain image, flipped vertically (render targets are stored bottom row first, as in GL). */
+static void vk_frame_blit_to_swapchain(VkCommandBuffer in_cmd, int in_sourceImageSlot) {
+    vkImage_t*  src = &vk_images[in_sourceImageSlot];
+    VkImage     dst = vk.swapchainImages[vk.imageIndex];
+    VkImageBlit blit = {0};
+    qboolean    sameSize = src->width == vk.swapchainExtent.width && src->height == vk.swapchainExtent.height;
+
+    vk_image_transition(in_cmd, in_sourceImageSlot, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    vk_image_barrier(in_cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, 0, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+
+    blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    blit.srcSubresource.layerCount = 1;
+    blit.srcOffsets[1].x           = src->width;
+    blit.srcOffsets[1].y           = src->height;
+    blit.srcOffsets[1].z           = 1;
+    blit.dstSubresource            = blit.srcSubresource;
+    blit.dstOffsets[0].y           = vk.swapchainExtent.height;  // flip: row 0 of the source is the bottom of the screen
+    blit.dstOffsets[1].x           = vk.swapchainExtent.width;
+    blit.dstOffsets[1].z           = 1;
+    vkCmdBlitImage(in_cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, sameSize ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+
+    // dst stage is in the renderFinished signal stages, so the transition is ordered before present
+    vk_image_barrier(in_cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, 0);
+    vk_image_transition(in_cmd, in_sourceImageSlot, vk_image_resting_layout(src));
+}
+
+
+
 /*
- * Copies the source image to a freshly acquired swapchain image, flipped
- * vertically (render targets are stored bottom row first, as in GL), and
+ * Draws the final program (colour correction) over the whole swapchain image,
+ * sampling the source: a fullscreen triangle that flips and scales as it
+ * samples, and writes alpha 1.
+ */
+static void vk_frame_draw_to_swapchain(VkCommandBuffer in_cmd, int in_sourceImageSlot, int in_program) {
+    vkProgram_t*              program = &vk_programs[in_program];
+    vkImage_t*                src = &vk_images[in_sourceImageSlot];
+    VkImage                   dst = vk.swapchainImages[vk.imageIndex];
+    VkRenderingAttachmentInfo color = {0};
+    VkRenderingInfo           rendering = {0};
+    vkPipelineKey_t           key;
+    VkWriteDescriptorSet      writes[2];
+    VkDescriptorBufferInfo    bufferInfo = {0};
+    VkDescriptorImageInfo     imageInfo = {0};
+    uint32_t                  numWrites = 0;
+
+    vk_image_transition(in_cmd, in_sourceImageSlot, vk_image_resting_layout(src));
+    vk_image_barrier(in_cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    color.sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    color.imageView   = vk.swapchainViews[vk.imageIndex];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp      = VK_ATTACHMENT_LOAD_OP_DONT_CARE;  // every pixel is written
+    color.storeOp     = VK_ATTACHMENT_STORE_OP_STORE;
+
+    rendering.sType                = VK_STRUCTURE_TYPE_RENDERING_INFO;
+    rendering.renderArea.extent    = vk.swapchainExtent;
+    rendering.layerCount           = 1;
+    rendering.colorAttachmentCount = 1;
+    rendering.pColorAttachments    = &color;
+    vkCmdBeginRendering(in_cmd, &rendering);
+
+    Com_Memset(&key, 0, sizeof(key));
+    key.program         = in_program;
+    key.colorMask       = 0xF;
+    key.numColorFormats = 1;
+    key.colorFormats[0] = vk.swapchainFormat;
+    vkCmdBindPipeline(in_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_pipeline_get(&key));
+    vk_state_set_fullscreen(in_cmd, vk.swapchainExtent.width, vk.swapchainExtent.height);
+
+    Com_Memset(writes, 0, sizeof(writes));
+    if (program->blockSize) {
+        void* block = vk_ring_alloc(program->blockSize, vk.deviceProperties.limits.minUniformBufferOffsetAlignment, &bufferInfo.buffer, &bufferInfo.offset);
+
+        Com_Memcpy(block, program->block, program->blockSize);
+        bufferInfo.range = program->blockSize;
+
+        writes[numWrites].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[numWrites].dstBinding      = program->blockBinding;
+        writes[numWrites].descriptorCount = 1;
+        writes[numWrites].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[numWrites].pBufferInfo     = &bufferInfo;
+        numWrites++;
+    }
+    if (program->numSamplers) {
+        imageInfo.sampler     = vk_image_sampler(GL_LINEAR, GL_LINEAR, qtrue, 1.0f, 0.0f);
+        imageInfo.imageView   = src->view;
+        imageInfo.imageLayout = vk_image_resting_layout(src);
+
+        writes[numWrites].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[numWrites].dstBinding      = program->samplers[0].binding;
+        writes[numWrites].descriptorCount = 1;
+        writes[numWrites].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[numWrites].pImageInfo      = &imageInfo;
+        numWrites++;
+    }
+    if (numWrites) {
+        vkCmdPushDescriptorSetKHR(in_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, program->layout, 0, numWrites, writes);
+    }
+
+    vkCmdDraw(in_cmd, 3, 1, 0, 0);
+    vkCmdEndRendering(in_cmd);
+
+    // dst stage is in the renderFinished signal stages, so the transition is ordered before present
+    vk_image_barrier(in_cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);
+}
+
+
+
+/*
+ * Puts the source image on a freshly acquired swapchain image, through the
+ * final program when one is given (colour correction), else by a blit, and
  * presents it. Returns qfalse when there was no image to present to; the
  * recorded work is submitted either way, so tracked image layouts stay true.
  */
-qboolean vk_frame_present(int in_sourceImageSlot) {
+qboolean vk_frame_present(int in_sourceImageSlot, int in_finalProgram) {
     VkCommandBuffer          cmd;
     VkCommandBufferBeginInfo beginInfo = {0};
-    vkImage_t*               src = &vk_images[in_sourceImageSlot];
     VkResult                 result;
     qboolean                 acquired = qfalse;
 
@@ -227,32 +336,17 @@ qboolean vk_frame_present(int in_sourceImageSlot) {
     }
 
     if (acquired) {
-        VkImage     dst = vk.swapchainImages[vk.imageIndex];
-        VkImageBlit blit = {0};
-        qboolean    sameSize = src->width == vk.swapchainExtent.width && src->height == vk.swapchainExtent.height;
-
         cmd             = vk.frames[vk.frameIndex].presentBuffer;
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         VK_CHECK(vkBeginCommandBuffer(cmd, &beginInfo));
 
-        vk_image_transition(cmd, in_sourceImageSlot, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        vk_image_barrier(cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, 0, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        if (in_finalProgram) {
+            vk_frame_draw_to_swapchain(cmd, in_sourceImageSlot, in_finalProgram);
+        } else {
+            vk_frame_blit_to_swapchain(cmd, in_sourceImageSlot);
+        }
 
-        blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        blit.srcSubresource.layerCount = 1;
-        blit.srcOffsets[1].x           = src->width;
-        blit.srcOffsets[1].y           = src->height;
-        blit.srcOffsets[1].z           = 1;
-        blit.dstSubresource            = blit.srcSubresource;
-        blit.dstOffsets[0].y           = vk.swapchainExtent.height;  // flip: row 0 of the source is the bottom of the screen
-        blit.dstOffsets[1].x           = vk.swapchainExtent.width;
-        blit.dstOffsets[1].z           = 1;
-        vkCmdBlitImage(cmd, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, sameSize ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
-
-        // dst stage matches the renderFinished signal stage, so the transition is ordered before present
-        vk_image_barrier(cmd, dst, VK_IMAGE_ASPECT_COLOR_BIT, 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, 0);
-        vk_image_transition(cmd, in_sourceImageSlot, vk_image_resting_layout(src));
         VK_CHECK(vkEndCommandBuffer(cmd));
     }
 
