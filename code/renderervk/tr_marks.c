@@ -278,7 +278,7 @@ static qboolean R_MarkRegionBounds(int numPoints, const vec3_t* points, const ve
         l1 = VectorLength(e1);
         l2 = VectorLength(e2);
         CrossProduct(e1, e2, c);
-        if (l1 < 0.001f || l2 < 0.001f || VectorLength(c) < 0.139f * l1 * l2)  // sin(8 degrees)
+        if (l1 < 0.001f || l2 < 0.001f || VectorLength(c) < 0.13917f * l1 * l2)  // sin(8 degrees)
             return qfalse;
     }
 

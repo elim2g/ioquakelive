@@ -28,6 +28,8 @@ static byte s_intensitytable[256];
 static unsigned char s_gammatable[256];
 static qboolean s_rampWritten;  // [vk] this window's hardware gamma ramp was changed
 
+void VKimp_RestoreGamma(void);  // [vk] sdl_vkimp.c
+
 int gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
 int gl_filter_max = GL_LINEAR;
 
@@ -2846,8 +2848,9 @@ void R_SetColorMappings(void) {
 R_CaptureColors
 
 [vk] Brings captured pixels (screenshots, levelshots, video) to what is on
-screen: the final colour-correction pass's curve when it is active (Quake
-Live's captures read the frame after it), else the hardware ramp's.
+screen: the final colour-correction pass's curve when it is active, else the
+hardware ramp's. Quake Live's screenshots appear to read the presented frame,
+after its pass (from its disassembly; not confirmed against a real capture).
 ================
 */
 void R_CaptureColors(byte* buffer, int bufSize) {

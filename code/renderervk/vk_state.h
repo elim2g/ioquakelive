@@ -19,7 +19,6 @@ void     VK_EndFrame(void);             // present tr.renderFbo
 void     VK_PrintMemInfo(void);         // gfxmeminfo
 qboolean vk_probe(void);                // a usable device exists; called before the window
 void     VK_DiscardFrame(void);         // a Com_Error left the frame unfinished
-void     VKimp_RestoreGamma(void);      // the display's gamma ramp back to how the window found it
 
 // --- r_vkStats (vk_stats.c): the points a frame passes, in order, and what is counted ---
 typedef enum {

@@ -1147,7 +1147,8 @@ gamma ramp: so a crash can't leave the desktop's ramp changed, and gamma works
 windowed. Overbright stays applied while shading, as in renderergl2, so the
 pass is an identity at r_gamma 1 and r_contrast 1. Captures get the same curve
 (R_CaptureColors). r_colorCorrectActive (read by cgame and ui to scale tints)
-stays 0 until overbright moves to the pass too.
+stays 0 until overbright moves to the pass too. A raised ramp an earlier crash
+left on the display is kept (it may be a calibration), so it adds to the pass.
 ===============
 */
 qboolean R_ColorCorrectActive(void) {
@@ -1367,9 +1368,12 @@ void R_Register(void) {
     r_enablePostProcess = ri.Cvar_Get("r_enablePostProcess", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     r_enableColorCorrect = ri.Cvar_Get("r_enableColorCorrect", "1", CVAR_ARCHIVE | CVAR_LATCH | CVAR_USERSAVE);
     r_contrast = ri.Cvar_Get("r_contrast", "1.0", CVAR_ARCHIVE | CVAR_USERSAVE);
-    // [QL] read-only outputs; 0 until overbright moves into the final pass (see R_ColorCorrectActive)
+    // [QL] read-only outputs; 0 until overbright moves into the final pass (see R_ColorCorrectActive).
+    // Forced: cgame creates r_colorCorrectActive writable under opengl2, so a value can be left over
     ri.Cvar_Get("r_postProcessActive", "0", CVAR_ROM | CVAR_TEMP);
     ri.Cvar_Get("r_colorCorrectActive", "0", CVAR_ROM | CVAR_TEMP);
+    ri.Cvar_Set("r_postProcessActive", "0");
+    ri.Cvar_Set("r_colorCorrectActive", "0");
     r_facePlaneCull = ri.Cvar_Get("r_facePlaneCull", "1", CVAR_ARCHIVE);
 
     r_railWidth = ri.Cvar_Get("r_railWidth", "16", CVAR_ARCHIVE);

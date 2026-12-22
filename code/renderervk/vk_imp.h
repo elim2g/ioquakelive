@@ -26,5 +26,6 @@ void VKimp_EndFrame(void);
 void VKimp_Minimize(void);
 void VKimp_GetDrawableSize(int* out_width, int* out_height);
 unsigned long long VKimp_Microseconds(void);
+void VKimp_RestoreGamma(void);  // the display's gamma ramp back to how the window found it
 
 #endif  // VK_IMP_H

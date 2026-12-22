@@ -5,8 +5,8 @@
  * A slot starts recording at the first back-end command of a frame. At the
  * end of the frame its rendering is submitted first; the swapchain image is
  * acquired only after that, so the GPU has work while acquire blocks, and a
- * second, small submit draws the frame into it through the final colour-
- * correction pass (or copies it, with colour correction off). The CPU then waits for the
+ * second, small submit draws the frame into it through the final
+ * colour-correction pass (or copies it, with colour correction off). The CPU then waits for the
  * next slot to retire before returning, so the wait happens before the next
  * frame's input is read rather than in the middle of drawing it.
  * Everything destroyed while frames may still use it waits in a queue tagged

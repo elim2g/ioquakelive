@@ -148,7 +148,6 @@ qboolean VK_BeginFrame(void) {
 
     // a minimised window has no area: keep the stale swapchain until it has one again
     if (vk.swapchainStale) {
-        VKimp_GetDrawableSize(&width, &height);
         if (width > 0 && height > 0) {
             vk_wait_idle();
             vk_create_swapchain(width, height, r_swapInterval->integer != 0);
