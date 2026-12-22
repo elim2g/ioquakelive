@@ -46,25 +46,30 @@ void vk_stats_mark(vkStatsPoint_t in_point) {
     uint64_t now;
     int      i;
 
+    // off: forget everything, so turning it on starts a clean batch
     if (!r_vkStats || !r_vkStats->integer) {
-        s.frames = 0;
+        if (s.lastBegin) {
+            Com_Memset(&s, 0, sizeof(s));
+        }
         return;
     }
 
     now = VKimp_Microseconds();
-    s.marks[in_point] = now;
 
     if (in_point == VK_STATS_BEGIN_FRAME) {
         if (s.lastBegin) {
             s.wall += now - s.lastBegin;
         }
         s.lastBegin = now;
+        s.marks[in_point] = now;
         return;
     }
 
-    if (s.marks[in_point - 1] < s.marks[VK_STATS_BEGIN_FRAME]) {
-        return;  // a stage of a frame that began before stats were on
+    // a frame that began before stats were on, or a point out of order: skip it
+    if (!s.marks[VK_STATS_BEGIN_FRAME] || s.marks[in_point - 1] < s.marks[VK_STATS_BEGIN_FRAME]) {
+        return;
     }
+    s.marks[in_point] = now;
     s.sums[in_point] += now - s.marks[in_point - 1];
 
     if (in_point != VK_STATS_FRAME_DONE || ++s.frames < VK_STATS_FRAMES) {

@@ -248,8 +248,10 @@ along the projection between the near and far planes, grown by a margin that
 covers R_ChopPolyBehindPlane's 0.5 tolerance at polygon corners down to a few
 degrees. A triangle outside these bounds can't add a fragment, so the caller
 skips it without clipping; the fragments returned are unchanged. Returns qfalse,
-and nothing is skipped, unless the polygon is convex with its planes facing in,
-which is what makes the region the swept polygon.
+and nothing is skipped, unless the polygon has 3 or more points, is convex with
+its planes facing in (which makes the region the swept polygon), and has no
+corner, seen along the projection, sharper than 8 or straighter than 172
+degrees. cgame's marks are squares facing the projection.
 =================
 */
 #define MARK_REGION_MARGIN (16.0f + MARKER_OFFSET)
@@ -257,6 +259,26 @@ which is what makes the region the swept polygon.
 static qboolean R_MarkRegionBounds(int numPoints, const vec3_t* points, const vec3_t projectionDir, vec3_t* normals, float* dists, vec3_t outMins, vec3_t outMaxs) {
     float d0 = DotProduct(projectionDir, points[0]);
     int i, j;
+
+    if (numPoints < 3)
+        return qfalse;
+
+    // every corner, seen along the projection, between 8 and 172 degrees: the margin covers the
+    // chop's tolerance down to about 3.6 degrees, and a straight corner leaves the region open
+    for (i = 0; i < numPoints; i++) {
+        vec3_t e1, e2, c;
+        float l1, l2;
+
+        VectorSubtract(points[(i + numPoints - 1) % numPoints], points[i], e1);
+        VectorSubtract(points[(i + 1) % numPoints], points[i], e2);
+        VectorMA(e1, -DotProduct(e1, projectionDir), projectionDir, e1);
+        VectorMA(e2, -DotProduct(e2, projectionDir), projectionDir, e2);
+        l1 = VectorLength(e1);
+        l2 = VectorLength(e2);
+        CrossProduct(e1, e2, c);
+        if (l1 < 0.001f || l2 < 0.001f || VectorLength(c) < 0.139f * l1 * l2)  // sin(8 degrees)
+            return qfalse;
+    }
 
     for (i = 0; i < numPoints; i++) {
         for (j = 0; j < numPoints; j++) {

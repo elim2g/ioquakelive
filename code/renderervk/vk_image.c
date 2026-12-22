@@ -344,8 +344,9 @@ VkSampler vk_image_sampler(int in_minFilter, int in_magFilter, qboolean in_clamp
 
 
 /*
- * GL internal format to the Vulkan format it is stored in. The CPU side always holds 8-bit images as RGBA (the GL internal format only
- * told the driver how to store them), so every 8-bit colour format is RGBA8.
+ * GL internal format to the Vulkan format it is stored in. The CPU side
+ * always holds 8-bit images as RGBA (the GL internal format only told the
+ * driver how to store them), so every 8-bit colour format is RGBA8.
  * Float targets keep their precision: an unknown format is reported, not
  * silently narrowed.
  */
@@ -478,7 +479,7 @@ void vk_image_free(image_t* io_image) {
 
 
 /* Bytes per texel of the uncompressed formats vk_format_from_gl produces. */
-int vk_texel_size(VkFormat in_format) {
+static int vk_texel_size(VkFormat in_format) {
     switch (in_format) {
         case VK_FORMAT_R8_UNORM:            return 1;
         case VK_FORMAT_R16_SFLOAT:          return 2;
@@ -516,6 +517,9 @@ void vk_image_upload(image_t* in_image, int in_face, int in_mip, int in_x, int i
         return;
     }
 
+    if (image->expandCoverage && (in_dataFormat != GL_RED || in_dataType != GL_UNSIGNED_BYTE)) {
+        ri.Error(ERR_DROP, "vk_image_upload: %s: coverage images take single-channel bytes", in_image->imgName);
+    }
     if (!image->expandCoverage && (image->format == VK_FORMAT_R8G8B8A8_UNORM || image->format == VK_FORMAT_R8G8B8A8_SRGB)) {
         if (in_dataFormat != GL_RGBA || in_dataType != GL_UNSIGNED_BYTE) {
             ri.Error(ERR_DROP, "vk_image_upload: %s: unsupported source format 0x%x/0x%x", in_image->imgName, in_dataFormat, in_dataType);

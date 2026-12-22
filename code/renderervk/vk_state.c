@@ -816,7 +816,10 @@ static VkSampler vk_sampler_for_image(const image_t* in_image) {
 
     // formats that can't be filtered linearly (R32F on some devices) are sampled nearest
     if (!vk_images[in_image->texnum].linearFilter) {
-        return vk_image_sampler(GL_NEAREST, GL_NEAREST, clamp, 1.0f, (in_image->flags & IMGFLAG_MIPMAP) ? VK_LOD_CLAMP_NONE : 0.0f);
+        if (in_image->flags & IMGFLAG_MIPMAP) {
+            return vk_image_sampler(GL_NEAREST_MIPMAP_NEAREST, GL_NEAREST, clamp, 1.0f, VK_LOD_CLAMP_NONE);
+        }
+        return vk_image_sampler(GL_NEAREST, GL_NEAREST, clamp, 1.0f, 0.0f);
     }
 
     switch (in_image->internalFormat) {

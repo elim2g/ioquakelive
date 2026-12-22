@@ -263,6 +263,16 @@ void vk_create_device(void) {
     features.features.samplerAnisotropy  = supported.samplerAnisotropy;
     features.features.textureCompressionBC = supported.textureCompressionBC;
     vk.fillModeNonSolid  = supported.fillModeNonSolid;
+
+    // IQM bone indexes arrive as unnormalised bytes read as floats; not every device can fetch them
+    {
+        VkFormatProperties props;
+
+        vkGetPhysicalDeviceFormatProperties(vk.physicalDevice, VK_FORMAT_R8G8B8A8_USCALED, &props);
+        if (!(props.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT)) {
+            ri.Printf(PRINT_WARNING, "Vulkan: the device can't fetch R8G8B8A8_USCALED vertices; IQM skeletal models may not draw\n");
+        }
+    }
     vk.imageViewSwizzle  = qtrue;
     vk.samplerAnisotropy = supported.samplerAnisotropy;
     vk.maxAnisotropy     = vk.deviceProperties.limits.maxSamplerAnisotropy;

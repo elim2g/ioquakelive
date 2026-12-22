@@ -59,6 +59,7 @@ typedef struct {
     VkImageView      swapchainViews[VK_MAX_SWAPCHAIN_IMAGES];
     VkSemaphore      renderFinished[VK_MAX_SWAPCHAIN_IMAGES];  // per image: present has no fence to tell us when it's free
     qboolean         swapchainStale;                           // recreate before the next acquire
+    int              swapchainSuboptimal;  // VK_SUBOPTIMAL_KHR results since it was made: recreated only on the first
 
     // --- Frames in flight ---
     vkFrame_t frames[VK_MAX_FRAMES_IN_FLIGHT];
@@ -93,7 +94,6 @@ typedef struct {
 extern vkImage_t vk_images[VK_MAX_IMAGES];
 
 int           vk_pipeline_count(void);
-int           vk_texel_size(VkFormat in_format);
 void          vk_state_set_fullscreen(VkCommandBuffer in_cmd, uint32_t in_width, uint32_t in_height);
 qboolean      vk_frame_present(int in_sourceImageSlot, int in_finalProgram);  // in_finalProgram 0: plain blit
 void          vk_state_textures_changed(void);

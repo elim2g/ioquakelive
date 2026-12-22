@@ -134,8 +134,8 @@ static void vk_frame_submit_rendering(void) {
     VkCommandBufferSubmitInfo cmdInfo = {0};
     VkSubmitInfo2             submit = {0};
 
+    s_renderingSubmitted = qtrue;  // set first: after any failure from here the buffer must not be ended again
     VK_CHECK(vkEndCommandBuffer(frame->commandBuffer));
-    s_renderingSubmitted = qtrue;  // set before anything can fail: the buffer must not be ended twice
 
     vk_upload_submit();
 
@@ -187,6 +187,10 @@ static void vk_frame_finish(qboolean in_withImage) {
         submit.pSignalSemaphoreInfos    = &signalInfo;
     }
 
+    // an error between the two submits (shutdown discard) can leave the fence unreset
+    if (vkGetFenceStatus(vk.device, frame->inFlight) == VK_SUCCESS) {
+        VK_CHECK(vkResetFences(vk.device, 1, &frame->inFlight));
+    }
     VK_CHECK(vkQueueSubmit2(vk.queue, 1, &submit, frame->inFlight));
     s_renderingSubmitted = qfalse;
 
@@ -325,7 +329,8 @@ qboolean vk_frame_present(int in_sourceImageSlot, int in_finalProgram) {
         result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.frames[vk.frameIndex].imageAcquired, VK_NULL_HANDLE, &vk.imageIndex);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
             acquired = qtrue;
-            if (result == VK_SUBOPTIMAL_KHR) {
+            // recreate once; a surface that stays suboptimal keeps the new swapchain
+            if (result == VK_SUBOPTIMAL_KHR && vk.swapchainSuboptimal++ == 0) {
                 vk.swapchainStale = qtrue;
             }
         } else if (result == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -364,9 +369,9 @@ qboolean vk_frame_present(int in_sourceImageSlot, int in_finalProgram) {
         present.pImageIndices      = &imageIndex;
 
         result = vkQueuePresentKHR(vk.queue, &present);
-        if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
+        if (result == VK_ERROR_OUT_OF_DATE_KHR || (result == VK_SUBOPTIMAL_KHR && vk.swapchainSuboptimal++ == 0)) {
             vk.swapchainStale = qtrue;
-        } else if (result != VK_SUCCESS) {
+        } else if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
             ri.Error(ERR_FATAL, "vkQueuePresentKHR failed: %s", vk_result_string(result));
         }
     }

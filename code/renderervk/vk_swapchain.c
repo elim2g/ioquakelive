@@ -183,6 +183,7 @@ void vk_create_swapchain(int in_width, int in_height, qboolean in_vsync) {
     vk.swapchainExtent = extent;
     vk.presentMode     = info.presentMode;
     vk.swapchainStale  = qfalse;
+    vk.swapchainSuboptimal = 0;
 
     VK_CHECK(vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &vk.swapchainImageCount, NULL));
     if (vk.swapchainImageCount > VK_MAX_SWAPCHAIN_IMAGES) {
