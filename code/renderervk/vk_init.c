@@ -74,6 +74,7 @@ void VK_InitRenderer(void) {
         vk_image_init();
         vk_pipeline_init();
         vk_state_init();
+        vk_stats_init();
         vk_shader_check_constants();
 
         glConfig.textureEnvAddAvailable = qtrue;
@@ -153,6 +154,8 @@ qboolean VK_BeginFrame(void) {
 
 /* RB_SwapBuffers: present what tr.renderFbo holds, then window housekeeping. */
 void VK_EndFrame(void) {
+    vk_stats_mark(VK_STATS_BACKEND_DONE);
+
     if (tr.renderFbo && tr.renderFbo->colorImage[0]) {
         vk_frame_present(tr.renderFbo->colorImage[0]->texnum);
     } else {
@@ -160,6 +163,7 @@ void VK_EndFrame(void) {
     }
 
     VKimp_EndFrame();
+    vk_stats_mark(VK_STATS_FRAME_DONE);
 }
 
 

@@ -146,6 +146,7 @@
     <ClCompile Include="..\..\code\renderervk\vk_shader.c" />
     <ClCompile Include="..\..\code\renderervk\vk_spirv.c" />
     <ClCompile Include="..\..\code\renderervk\vk_state.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_stats.c" />
     <ClCompile Include="..\..\code\renderervk\vk_swapchain.c" />
     <ClCompile Include="..\..\code\renderervk\vk_upload.c" />
     <ClCompile Include="..\..\code\renderercommon\tr_fontstash.c" />

@@ -333,6 +333,7 @@ void RE_BeginFrame(stereoFrame_t stereoFrame) {
 
     // [vk] r_framesInFlight changes and a stale swapchain, while no frame is recording.
     // With no window area the frame is still drawn, just not presented.
+    vk_stats_mark(VK_STATS_BEGIN_FRAME);
     VK_BeginFrame();
 
     tr.frameCount++;
@@ -516,6 +517,7 @@ void RE_EndFrame(int* frontEndMsec, int* backEndMsec) {
     if (!tr.registered) {
         return;
     }
+    vk_stats_mark(VK_STATS_END_FRAME);  // [vk]
     cmd = R_GetCommandBufferReserved(sizeof(*cmd), 0);
     if (!cmd) {
         return;

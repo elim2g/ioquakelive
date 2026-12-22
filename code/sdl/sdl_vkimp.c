@@ -62,6 +62,19 @@ void VKimp_Minimize(void) {
 
 
 
+/* A monotonic microsecond clock, for r_vkStats. */
+unsigned long long VKimp_Microseconds(void) {
+    static Uint64 frequency;
+    Uint64        counter = SDL_GetPerformanceCounter();
+
+    if (!frequency) {
+        frequency = SDL_GetPerformanceFrequency();
+    }
+    return (unsigned long long)(counter / frequency) * 1000000ull + (unsigned long long)(counter % frequency) * 1000000ull / frequency;
+}
+
+
+
 /* 0x0 while minimised: SDL on Windows keeps reporting the last size then. */
 void VKimp_GetDrawableSize(int* out_width, int* out_height) {
     if (SDL_GetWindowFlags(SDL_window) & SDL_WINDOW_MINIMIZED) {

@@ -278,6 +278,7 @@ qboolean vk_frame_present(int in_sourceImageSlot) {
     }
 
     // throttle here, before the next frame's input is read; r_finish waits for this very frame
+    vk_stats_mark(VK_STATS_PRESENTED);
     vk_frame_wait_slot(&vk.frames[vk.frameIndex]);
     if (r_finish->integer) {
         vk_frame_wait_slot(&vk.frames[(vk.frameIndex + vk.framesInFlight - 1) % vk.framesInFlight]);

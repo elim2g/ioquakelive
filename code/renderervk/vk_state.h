@@ -20,6 +20,27 @@ void     VK_PrintMemInfo(void);         // gfxmeminfo
 qboolean vk_probe(void);                // a usable device exists; called before the window
 void     VK_DiscardFrame(void);         // a Com_Error left the frame unfinished
 
+// --- r_vkStats (vk_stats.c): the points a frame passes, in order, and what is counted ---
+typedef enum {
+    VK_STATS_BEGIN_FRAME,   // RE_BeginFrame
+    VK_STATS_END_FRAME,     // RE_EndFrame
+    VK_STATS_BACKEND_DONE,  // the back end reached the swap
+    VK_STATS_PRESENTED,     // submitted and presented
+    VK_STATS_FRAME_DONE,    // the throttle wait is over
+    VK_STATS_POINTS
+} vkStatsPoint_t;
+
+typedef enum {
+    VK_STATS_DRAWS,
+    VK_STATS_PIPELINE_BINDS,
+    VK_STATS_DESCRIPTOR_PUSHES,
+    VK_STATS_COUNTERS
+} vkStatsCounter_t;
+
+void vk_stats_init(void);
+void vk_stats_mark(vkStatsPoint_t in_point);
+void vk_stats_count(vkStatsCounter_t in_counter);
+
 // --- Images (vk_image.c) ---
 #define VK_IMAGE_CUBE          0x01
 #define VK_IMAGE_COLOR_TARGET  0x02

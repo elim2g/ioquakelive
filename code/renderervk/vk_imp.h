@@ -25,5 +25,6 @@ void VKimp_Shutdown(void);
 void VKimp_EndFrame(void);
 void VKimp_Minimize(void);
 void VKimp_GetDrawableSize(int* out_width, int* out_height);
+unsigned long long VKimp_Microseconds(void);
 
 #endif  // VK_IMP_H

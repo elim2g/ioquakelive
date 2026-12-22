@@ -880,6 +880,7 @@ static void vk_push_descriptors(VkCommandBuffer in_cmd, vkProgram_t* in_program)
 
     if (numWrites) {
         vkCmdPushDescriptorSetKHR(in_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, in_program->layout, 0, numWrites, writes);
+        vk_stats_count(VK_STATS_DESCRIPTOR_PUSHES);
     }
 
     s.pushedLayout          = in_program->layout;
@@ -930,6 +931,7 @@ void vk_draw_elements(int in_numIndexes, int in_firstIndex, int in_baseVertex) {
     pipeline = vk_pipeline_get(&key);
     if (pipeline != s.pipeline) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        vk_stats_count(VK_STATS_PIPELINE_BINDS);
         s.pipeline = pipeline;
     }
 
@@ -945,6 +947,7 @@ void vk_draw_elements(int in_numIndexes, int in_firstIndex, int in_baseVertex) {
     }
 
     vkCmdDrawIndexed(cmd, in_numIndexes, 1, in_firstIndex, in_baseVertex, 0);
+    vk_stats_count(VK_STATS_DRAWS);
 }
 
 

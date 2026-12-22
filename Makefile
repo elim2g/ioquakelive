@@ -1781,6 +1781,7 @@ Q3RVKOBJ = \
   $(B)/renderervk/vk_shader.o \
   $(B)/renderervk/vk_spirv.o \
   $(B)/renderervk/vk_state.o \
+  $(B)/renderervk/vk_stats.o \
   $(B)/renderervk/vk_swapchain.o \
   $(B)/renderervk/vk_upload.o \
   $(B)/renderervk/vk_vma.o \
