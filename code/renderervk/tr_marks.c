@@ -241,6 +241,69 @@ void R_AddMarkFragments(int numClipPoints, vec3_t clipPoints[2][MAX_VERTS_ON_POL
 
 /*
 =================
+R_MarkRegionBounds
+
+[vk] The bounds of the region the mark's clip planes keep: the polygon swept
+along the projection between the near and far planes, grown by a margin that
+covers R_ChopPolyBehindPlane's 0.5 tolerance at polygon corners down to a few
+degrees. A triangle outside these bounds can't add a fragment, so the caller
+skips it without clipping; the fragments returned are unchanged. Returns qfalse,
+and nothing is skipped, unless the polygon is convex with its planes facing in,
+which is what makes the region the swept polygon.
+=================
+*/
+#define MARK_REGION_MARGIN (16.0f + MARKER_OFFSET)
+
+static qboolean R_MarkRegionBounds(int numPoints, const vec3_t* points, const vec3_t projectionDir, vec3_t* normals, float* dists, vec3_t outMins, vec3_t outMaxs) {
+    float d0 = DotProduct(projectionDir, points[0]);
+    int i, j;
+
+    for (i = 0; i < numPoints; i++) {
+        for (j = 0; j < numPoints; j++) {
+            if (DotProduct(normals[j], points[i]) - dists[j] < -0.1f)
+                return qfalse;
+        }
+    }
+
+    ClearBounds(outMins, outMaxs);
+    for (i = 0; i < numPoints; i++) {
+        float t = DotProduct(projectionDir, points[i]);
+        vec3_t p;
+
+        VectorMA(points[i], d0 - 32 - t, projectionDir, p);  // on the near plane
+        AddPointToBounds(p, outMins, outMaxs);
+        VectorMA(points[i], d0 + 20 - t, projectionDir, p);  // on the far plane
+        AddPointToBounds(p, outMins, outMaxs);
+    }
+    for (j = 0; j < 3; j++) {
+        outMins[j] -= MARK_REGION_MARGIN;
+        outMaxs[j] += MARK_REGION_MARGIN;
+    }
+
+    return qtrue;
+}
+
+/* [vk] True when the points' bounds miss the region bounds on some axis. */
+static qboolean R_MarkPointsOutside(const float* a, const float* b, const float* c, const float* d, const vec3_t regionMins, const vec3_t regionMaxs) {
+    int j;
+
+    for (j = 0; j < 3; j++) {
+        float lo = MIN(MIN(a[j], b[j]), c[j]);
+        float hi = MAX(MAX(a[j], b[j]), c[j]);
+
+        if (d) {
+            lo = MIN(lo, d[j]);
+            hi = MAX(hi, d[j]);
+        }
+        if (hi < regionMins[j] || lo > regionMaxs[j])
+            return qtrue;
+    }
+
+    return qfalse;
+}
+
+/*
+=================
 R_MarkFragments
 
 =================
@@ -263,6 +326,8 @@ int R_MarkFragments(int numPoints, const vec3_t* points, const vec3_t projection
     vec3_t normal;
     vec3_t projectionDir;
     vec3_t v1, v2;
+    vec3_t regionMins, regionMaxs;
+    qboolean useRegion;
 
     if (numPoints <= 0) {
         return 0;
@@ -305,6 +370,8 @@ int R_MarkFragments(int numPoints, const vec3_t* points, const vec3_t projection
     dists[numPoints + 1] = DotProduct(normals[numPoints + 1], points[0]) - 20;
     numPlanes = numPoints + 2;
 
+    useRegion = R_MarkRegionBounds(numPoints, points, projectionDir, normals, dists, regionMins, regionMaxs);  // [vk]
+
     numsurfaces = 0;
     R_BoxSurfaces_r(tr.world->nodes, mins, maxs, surfaces, 64, &numsurfaces, projectionDir);
     // assert(numsurfaces <= 64);
@@ -343,6 +410,10 @@ int R_MarkFragments(int numPoints, const vec3_t* points, const vec3_t projection
                     numClipPoints = 3;
 
                     dv = cv->verts + m * cv->width + n;
+
+                    // [vk] both triangles of this quad lie outside the clip region
+                    if (useRegion && R_MarkPointsOutside(dv[0].xyz, dv[1].xyz, dv[cv->width].xyz, dv[cv->width + 1].xyz, regionMins, regionMaxs))
+                        continue;
 
                     VectorCopy(dv[0].xyz, clipPoints[0][0]);
                     R_VaoUnpackNormal(fNormal, dv[0].normal);
@@ -408,6 +479,10 @@ int R_MarkFragments(int numPoints, const vec3_t* points, const vec3_t projection
             }
 
             for (k = 0, tri = surf->indexes; k < surf->numIndexes; k += 3, tri += 3) {
+                // [vk] the triangle lies outside the clip region
+                if (useRegion && R_MarkPointsOutside(surf->verts[tri[0]].xyz, surf->verts[tri[1]].xyz, surf->verts[tri[2]].xyz, NULL, regionMins, regionMaxs))
+                    continue;
+
                 for (j = 0; j < 3; j++) {
                     v = surf->verts[tri[j]].xyz;
                     VectorMA(v, MARKER_OFFSET, surf->cullPlane.normal, clipPoints[0][j]);
@@ -427,6 +502,10 @@ int R_MarkFragments(int numPoints, const vec3_t* points, const vec3_t projection
             srfBspSurface_t* surf = (srfBspSurface_t*)surfaces[i];
 
             for (k = 0, tri = surf->indexes; k < surf->numIndexes; k += 3, tri += 3) {
+                // [vk] the triangle lies outside the clip region
+                if (useRegion && R_MarkPointsOutside(surf->verts[tri[0]].xyz, surf->verts[tri[1]].xyz, surf->verts[tri[2]].xyz, NULL, regionMins, regionMaxs))
+                    continue;
+
                 for (j = 0; j < 3; j++) {
                     vec3_t fNormal;
                     v = surf->verts[tri[j]].xyz;
