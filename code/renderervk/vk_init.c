@@ -135,7 +135,15 @@ qboolean VK_BeginFrame(void) {
     // Quake Live applies r_swapInterval without a vid_restart
     if (r_swapInterval->modified) {
         vk.swapchainStale         = qtrue;
+        vk.suboptimalAccepted     = qfalse;
         r_swapInterval->modified  = qfalse;
+    }
+
+    // a resize the driver didn't report as out of date
+    VKimp_GetDrawableSize(&width, &height);
+    if (vk.swapchain && width > 0 && height > 0 && (width != vk.swapchainDrawableWidth || height != vk.swapchainDrawableHeight)) {
+        vk.swapchainStale     = qtrue;
+        vk.suboptimalAccepted = qfalse;
     }
 
     // a minimised window has no area: keep the stale swapchain until it has one again

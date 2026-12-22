@@ -59,7 +59,8 @@ typedef struct {
     VkImageView      swapchainViews[VK_MAX_SWAPCHAIN_IMAGES];
     VkSemaphore      renderFinished[VK_MAX_SWAPCHAIN_IMAGES];  // per image: present has no fence to tell us when it's free
     qboolean         swapchainStale;                           // recreate before the next acquire
-    int              swapchainSuboptimal;  // VK_SUBOPTIMAL_KHR results since it was made: recreated only on the first
+    int              swapchainDrawableWidth, swapchainDrawableHeight;  // the window size it was made for
+    qboolean         suboptimalAccepted;  // recreated once for VK_SUBOPTIMAL_KHR; kept until out of date, resized or vsync changes
 
     // --- Frames in flight ---
     vkFrame_t frames[VK_MAX_FRAMES_IN_FLIGHT];

@@ -62,6 +62,11 @@ void VKimp_Minimize(void) {
 
 
 
+static Uint16   s_originalRamp[3][256];  // the display ramp when the window was made
+static qboolean s_haveOriginalRamp;
+
+
+
 /* A monotonic microsecond clock, for r_vkStats. */
 unsigned long long VKimp_Microseconds(void) {
     static Uint64 frequency;
@@ -384,16 +389,28 @@ static void VKimp_FillConfig(void) {
     Com_sprintf(glConfig.version_string, sizeof(glConfig.version_string), "Vulkan %u.%u.%u", VK_API_VERSION_MAJOR(props->apiVersion), VK_API_VERSION_MINOR(props->apiVersion), VK_API_VERSION_PATCH(props->apiVersion));
     glConfig.extensions_string[0] = 0;
 
+    // probed by reading, so nothing is written to the display unless gamma is applied through
+    // the ramp (colour correction off); the ramp read is restored by VKimp_RestoreGamma
+    s_haveOriginalRamp = SDL_GetWindowGammaRamp(SDL_window, s_originalRamp[0], s_originalRamp[1], s_originalRamp[2]) >= 0;
 #ifdef _WIN32
     // hardware gamma doesn't work over remote desktop
     if (GetSystemMetrics(SM_REMOTESESSION)) {
         glConfig.deviceSupportsGamma = qfalse;
     } else {
-        glConfig.deviceSupportsGamma = !r_ignorehwgamma->integer && SDL_SetWindowBrightness(SDL_window, 1.0f) >= 0;
+        glConfig.deviceSupportsGamma = !r_ignorehwgamma->integer && s_haveOriginalRamp;
     }
 #else
-    glConfig.deviceSupportsGamma = !r_ignorehwgamma->integer && SDL_SetWindowBrightness(SDL_window, 1.0f) >= 0;
+    glConfig.deviceSupportsGamma = !r_ignorehwgamma->integer && s_haveOriginalRamp;
 #endif
+}
+
+
+
+/* Puts back the display's gamma ramp as it was when the window was made. */
+void VKimp_RestoreGamma(void) {
+    if (s_haveOriginalRamp && SDL_window) {
+        SDL_SetWindowGammaRamp(SDL_window, s_originalRamp[0], s_originalRamp[1], s_originalRamp[2]);
+    }
 }
 
 

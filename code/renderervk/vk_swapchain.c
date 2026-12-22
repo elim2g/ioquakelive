@@ -130,6 +130,9 @@ void vk_create_swapchain(int in_width, int in_height, qboolean in_vsync) {
     uint32_t                 imageCount;
     uint32_t                 i;
 
+    vk.swapchainDrawableWidth  = in_width;
+    vk.swapchainDrawableHeight = in_height;
+
     VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vk.physicalDevice, vk.surface, &caps));
 
     if (caps.currentExtent.width != UINT32_MAX) {
@@ -183,7 +186,6 @@ void vk_create_swapchain(int in_width, int in_height, qboolean in_vsync) {
     vk.swapchainExtent = extent;
     vk.presentMode     = info.presentMode;
     vk.swapchainStale  = qfalse;
-    vk.swapchainSuboptimal = 0;
 
     VK_CHECK(vkGetSwapchainImagesKHR(vk.device, vk.swapchain, &vk.swapchainImageCount, NULL));
     if (vk.swapchainImageCount > VK_MAX_SWAPCHAIN_IMAGES) {

@@ -1684,7 +1684,8 @@ extern cvar_t* r_gamma;
 extern cvar_t* r_enablePostProcess;   // [QL]
 extern cvar_t* r_enableColorCorrect;  // [QL]
 extern cvar_t* r_contrast;            // [QL]
-qboolean R_ColorCorrectActive(void);  // [vk]
+qboolean R_ColorCorrectActive(void);  // [QL]
+void R_CaptureColors(byte* buffer, int bufSize);  // [vk]
 extern cvar_t* r_displayRefresh;  // optional display refresh option
 
 extern cvar_t* r_ext_framebuffer_object;

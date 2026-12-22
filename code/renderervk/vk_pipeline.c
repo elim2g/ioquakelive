@@ -160,6 +160,7 @@ static VkPipeline vk_pipeline_create(const vkPipelineKey_t* in_key) {
     VkPipeline                             pipeline;
     uint32_t                               numInputs = 0;
     uint32_t                               i;
+    // vk_state_set_fullscreen sets each of these too: keep them in step
     static const VkDynamicState            dynamicStates[] = {
         VK_DYNAMIC_STATE_VIEWPORT,
         VK_DYNAMIC_STATE_SCISSOR,

@@ -267,12 +267,14 @@ static qboolean R_MarkRegionBounds(int numPoints, const vec3_t* points, const ve
     // chop's tolerance down to about 3.6 degrees, and a straight corner leaves the region open
     for (i = 0; i < numPoints; i++) {
         vec3_t e1, e2, c;
-        float l1, l2;
+        float l1, l2, d1, d2;
 
         VectorSubtract(points[(i + numPoints - 1) % numPoints], points[i], e1);
         VectorSubtract(points[(i + 1) % numPoints], points[i], e2);
-        VectorMA(e1, -DotProduct(e1, projectionDir), projectionDir, e1);
-        VectorMA(e2, -DotProduct(e2, projectionDir), projectionDir, e2);
+        d1 = DotProduct(e1, projectionDir);  // VectorMA is a macro: take the dot products first
+        d2 = DotProduct(e2, projectionDir);
+        VectorMA(e1, -d1, projectionDir, e1);
+        VectorMA(e2, -d2, projectionDir, e2);
         l1 = VectorLength(e1);
         l2 = VectorLength(e2);
         CrossProduct(e1, e2, c);

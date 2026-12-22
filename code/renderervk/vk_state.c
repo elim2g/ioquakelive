@@ -1185,7 +1185,7 @@ void vk_fbo_attachments_changed(FBO_t* in_fbo) {
 
 
 
-/* Every dynamic state a pipeline from vk_pipeline_get has, set for a fullscreen pass with no depth. */
+/* Every dynamic state a pipeline from vk_pipeline_get has (dynamicStates in vk_pipeline.c: keep them in step), set for a fullscreen pass with no depth. */
 void vk_state_set_fullscreen(VkCommandBuffer in_cmd, uint32_t in_width, uint32_t in_height) {
     VkViewport viewport = {0};
     VkRect2D   scissor = {0};

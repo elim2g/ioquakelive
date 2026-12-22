@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 static byte s_intensitytable[256];
 static unsigned char s_gammatable[256];
+static qboolean s_rampWritten;  // [vk] this window's hardware gamma ramp was changed
 
 int gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
 int gl_filter_max = GL_LINEAR;
@@ -2827,9 +2828,44 @@ void R_SetColorMappings(void) {
         s_intensitytable[i] = j;
     }
 
-    // [QL] colour correction applies gamma in the final pass; the hardware ramp is left alone
+    // [QL] colour correction applies gamma in the final pass; the hardware ramp is left alone,
+    // and put back if colour correction took over in the same window (a latched change at a map load)
     if (glConfig.deviceSupportsGamma && !R_ColorCorrectActive()) {
         GLimp_SetGamma(s_gammatable, s_gammatable, s_gammatable);
+        s_rampWritten = qtrue;
+    } else if (s_rampWritten) {
+        VKimp_RestoreGamma();
+        s_rampWritten = qfalse;
+    }
+}
+
+
+
+/*
+================
+R_CaptureColors
+
+[vk] Brings captured pixels (screenshots, levelshots, video) to what is on
+screen: the final colour-correction pass's curve when it is active (Quake
+Live's captures read the frame after it), else the hardware ramp's.
+================
+*/
+void R_CaptureColors(byte* buffer, int bufSize) {
+    if (R_ColorCorrectActive()) {
+        float gammaRecip = r_gamma->value > 0.0f ? 1.0f / r_gamma->value : 1.0f;
+        byte table[256];
+        int i;
+
+        for (i = 0; i < 256; i++) {
+            float x = 0.5f + r_contrast->value * (powf(i / 255.0f, gammaRecip) - 0.5f);
+
+            table[i] = (byte)(Com_Clamp(0.0f, 1.0f, x) * 255.0f + 0.5f);
+        }
+        for (i = 0; i < bufSize; i++) {
+            buffer[i] = table[buffer[i]];
+        }
+    } else if (glConfig.deviceSupportsGamma) {
+        R_GammaCorrect(buffer, bufSize);
     }
 }
 

@@ -5,7 +5,8 @@
  * A slot starts recording at the first back-end command of a frame. At the
  * end of the frame its rendering is submitted first; the swapchain image is
  * acquired only after that, so the GPU has work while acquire blocks, and a
- * second, small submit copies the frame to it. The CPU then waits for the
+ * second, small submit draws the frame into it through the final colour-
+ * correction pass (or copies it, with colour correction off). The CPU then waits for the
  * next slot to retire before returning, so the wait happens before the next
  * frame's input is read rather than in the middle of drawing it.
  * Everything destroyed while frames may still use it waits in a queue tagged
@@ -229,20 +230,52 @@ static void vk_frame_blit_to_swapchain(VkCommandBuffer in_cmd, int in_sourceImag
 
 
 
+/* What the final pass needs, resolved before the swapchain image is acquired: each can raise an error. */
+typedef struct {
+    VkPipeline             pipeline;
+    VkDescriptorBufferInfo block;     // range 0: the program has no uniform block
+    VkSampler              sampler;
+} vkFinalPass_t;
+
+static void vk_frame_prepare_final_pass(int in_sourceImageSlot, int in_program, vkFinalPass_t* out_pass) {
+    vkProgram_t*    program = &vk_programs[in_program];
+    vkImage_t*      src = &vk_images[in_sourceImageSlot];
+    vkPipelineKey_t key;
+    qboolean        sameSize = src->width == vk.swapchainExtent.width && src->height == vk.swapchainExtent.height;
+
+    Com_Memset(out_pass, 0, sizeof(*out_pass));
+    Com_Memset(&key, 0, sizeof(key));
+    key.program         = in_program;
+    key.colorMask       = 0xF;
+    key.numColorFormats = 1;
+    key.colorFormats[0] = vk.swapchainFormat;
+    out_pass->pipeline  = vk_pipeline_get(&key);
+
+    if (program->blockSize) {
+        void* block = vk_ring_alloc(program->blockSize, vk.deviceProperties.limits.minUniformBufferOffsetAlignment, &out_pass->block.buffer, &out_pass->block.offset);
+
+        Com_Memcpy(block, program->block, program->blockSize);
+        out_pass->block.range = program->blockSize;
+    }
+
+    // texel for texel when the sizes match, else scaled
+    out_pass->sampler = sameSize ? vk_image_sampler(GL_NEAREST, GL_NEAREST, qtrue, 1.0f, 0.0f) : vk_image_sampler(GL_LINEAR, GL_LINEAR, qtrue, 1.0f, 0.0f);
+}
+
+
+
 /*
  * Draws the final program (colour correction) over the whole swapchain image,
  * sampling the source: a fullscreen triangle that flips and scales as it
  * samples, and writes alpha 1.
  */
-static void vk_frame_draw_to_swapchain(VkCommandBuffer in_cmd, int in_sourceImageSlot, int in_program) {
+static void vk_frame_draw_to_swapchain(VkCommandBuffer in_cmd, int in_sourceImageSlot, int in_program, const vkFinalPass_t* in_pass) {
     vkProgram_t*              program = &vk_programs[in_program];
     vkImage_t*                src = &vk_images[in_sourceImageSlot];
     VkImage                   dst = vk.swapchainImages[vk.imageIndex];
     VkRenderingAttachmentInfo color = {0};
     VkRenderingInfo           rendering = {0};
-    vkPipelineKey_t           key;
     VkWriteDescriptorSet      writes[2];
-    VkDescriptorBufferInfo    bufferInfo = {0};
     VkDescriptorImageInfo     imageInfo = {0};
     uint32_t                  numWrites = 0;
 
@@ -262,30 +295,20 @@ static void vk_frame_draw_to_swapchain(VkCommandBuffer in_cmd, int in_sourceImag
     rendering.pColorAttachments    = &color;
     vkCmdBeginRendering(in_cmd, &rendering);
 
-    Com_Memset(&key, 0, sizeof(key));
-    key.program         = in_program;
-    key.colorMask       = 0xF;
-    key.numColorFormats = 1;
-    key.colorFormats[0] = vk.swapchainFormat;
-    vkCmdBindPipeline(in_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk_pipeline_get(&key));
+    vkCmdBindPipeline(in_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, in_pass->pipeline);
     vk_state_set_fullscreen(in_cmd, vk.swapchainExtent.width, vk.swapchainExtent.height);
 
     Com_Memset(writes, 0, sizeof(writes));
-    if (program->blockSize) {
-        void* block = vk_ring_alloc(program->blockSize, vk.deviceProperties.limits.minUniformBufferOffsetAlignment, &bufferInfo.buffer, &bufferInfo.offset);
-
-        Com_Memcpy(block, program->block, program->blockSize);
-        bufferInfo.range = program->blockSize;
-
+    if (in_pass->block.range) {
         writes[numWrites].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[numWrites].dstBinding      = program->blockBinding;
         writes[numWrites].descriptorCount = 1;
         writes[numWrites].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        writes[numWrites].pBufferInfo     = &bufferInfo;
+        writes[numWrites].pBufferInfo     = &in_pass->block;
         numWrites++;
     }
     if (program->numSamplers) {
-        imageInfo.sampler     = vk_image_sampler(GL_LINEAR, GL_LINEAR, qtrue, 1.0f, 0.0f);
+        imageInfo.sampler     = in_pass->sampler;
         imageInfo.imageView   = src->view;
         imageInfo.imageLayout = vk_image_resting_layout(src);
 
@@ -320,21 +343,29 @@ qboolean vk_frame_present(int in_sourceImageSlot, int in_finalProgram) {
     VkCommandBufferBeginInfo beginInfo = {0};
     VkResult                 result;
     qboolean                 acquired = qfalse;
+    vkFinalPass_t            finalPass = {0};
 
     vk_frame_cmd();
     vk_state_end_scope();
     vk_frame_submit_rendering();
+
+    // anything that can fail goes before the acquire, which must be followed by a present
+    if (in_finalProgram && vk.swapchain && !vk.swapchainStale) {
+        vk_frame_prepare_final_pass(in_sourceImageSlot, in_finalProgram, &finalPass);
+    }
 
     if (vk.swapchain && !vk.swapchainStale) {
         result = vkAcquireNextImageKHR(vk.device, vk.swapchain, UINT64_MAX, vk.frames[vk.frameIndex].imageAcquired, VK_NULL_HANDLE, &vk.imageIndex);
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
             acquired = qtrue;
             // recreate once; a surface that stays suboptimal keeps the new swapchain
-            if (result == VK_SUBOPTIMAL_KHR && vk.swapchainSuboptimal++ == 0) {
-                vk.swapchainStale = qtrue;
+            if (result == VK_SUBOPTIMAL_KHR && !vk.suboptimalAccepted) {
+                vk.swapchainStale     = qtrue;
+                vk.suboptimalAccepted = qtrue;
             }
         } else if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-            vk.swapchainStale = qtrue;
+            vk.swapchainStale     = qtrue;
+            vk.suboptimalAccepted = qfalse;
         } else {
             ri.Error(ERR_FATAL, "vkAcquireNextImageKHR failed: %s", vk_result_string(result));
         }
@@ -347,7 +378,7 @@ qboolean vk_frame_present(int in_sourceImageSlot, int in_finalProgram) {
         VK_CHECK(vkBeginCommandBuffer(cmd, &beginInfo));
 
         if (in_finalProgram) {
-            vk_frame_draw_to_swapchain(cmd, in_sourceImageSlot, in_finalProgram);
+            vk_frame_draw_to_swapchain(cmd, in_sourceImageSlot, in_finalProgram, &finalPass);
         } else {
             vk_frame_blit_to_swapchain(cmd, in_sourceImageSlot);
         }
@@ -369,8 +400,12 @@ qboolean vk_frame_present(int in_sourceImageSlot, int in_finalProgram) {
         present.pImageIndices      = &imageIndex;
 
         result = vkQueuePresentKHR(vk.queue, &present);
-        if (result == VK_ERROR_OUT_OF_DATE_KHR || (result == VK_SUBOPTIMAL_KHR && vk.swapchainSuboptimal++ == 0)) {
-            vk.swapchainStale = qtrue;
+        if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+            vk.swapchainStale     = qtrue;
+            vk.suboptimalAccepted = qfalse;
+        } else if (result == VK_SUBOPTIMAL_KHR && !vk.suboptimalAccepted) {
+            vk.swapchainStale     = qtrue;
+            vk.suboptimalAccepted = qtrue;
         } else if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
             ri.Error(ERR_FATAL, "vkQueuePresentKHR failed: %s", vk_result_string(result));
         }
