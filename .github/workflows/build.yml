@@ -18,7 +18,8 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y libsdl2-dev \
-          libfreetype-dev libogg-dev libvorbis-dev
+          libfreetype-dev libogg-dev libvorbis-dev \
+          glslang-tools spirv-tools
     - name: Compile
       run: make release -j$(nproc)
     - name: Stage build outputs
@@ -50,7 +51,7 @@ jobs:
       # No brew sdl2: it is now sdl2-compat (SDL2 ABI over a dlopen'd SDL3),
       # which dies on user machines without Homebrew. SDL2 is built from the
       # code/SDL2 submodule below instead.
-      run: brew install freetype libogg libvorbis
+      run: brew install freetype libogg libvorbis glslang spirv-tools
     - name: Build SDL2 from submodule
       run: |
         cmake -S code/SDL2 -B build/SDL2 \
@@ -391,6 +392,21 @@ jobs:
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@v2
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.x'
+
+    - name: Install glslang
+      # Pinned Khronos release, checked against the SHA-256 GitHub publishes for it.
+      shell: pwsh
+      run: |
+        $url  = "https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-windows-x86_64-release.zip"
+        $hash = "33ac52645145fe2f31f4d7bd451d9b5b8843a38d43efb8945aab49cc9fe28ae1"
+        Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\glslang.zip"
+        if ((Get-FileHash "$env:RUNNER_TEMP\glslang.zip" -Algorithm SHA256).Hash -ne $hash) { throw "glslang.zip: SHA-256 mismatch" }
+        Expand-Archive "$env:RUNNER_TEMP\glslang.zip" -DestinationPath "$env:RUNNER_TEMP\glslang"
+        "$env:RUNNER_TEMP\glslang\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
     - name: Build Solution
       run: msbuild misc/msvc/ioquakelive.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v145 /m
