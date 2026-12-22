@@ -719,17 +719,20 @@ class Variant:
         self.notes = []
 
 
-def find_tool(name, explicit):
+def find_tool(names, explicit):
+    """explicit, else the first of names in $VULKAN_SDK, else the first on PATH."""
     if explicit:
         return explicit
-    exe = name + (".exe" if os.name == "nt" else "")
     sdk = os.environ.get("VULKAN_SDK")
-    if sdk:
+    for name in names:
+        exe = name + (".exe" if os.name == "nt" else "")
         for sub in ("Bin", "bin"):
-            path = os.path.join(sdk, sub, exe)
-            if os.path.isfile(path):
-                return path
-    return shutil.which(name)
+            if sdk and os.path.isfile(os.path.join(sdk, sub, exe)):
+                return os.path.join(sdk, sub, exe)
+    for name in names:
+        if shutil.which(name):
+            return shutil.which(name)
+    return None
 
 
 def tool_version(glslang):
@@ -891,7 +894,7 @@ def read_signature(path):
 def main():
     ap = argparse.ArgumentParser(description="Compile renderervk's GLSL to SPIR-V and emit a C table.")
     ap.add_argument("--out", required=True, help="the C file to write")
-    ap.add_argument("--glslang", help="glslangValidator to use (default: $VULKAN_SDK/Bin, then PATH)")
+    ap.add_argument("--glslang", help="glslangValidator to use (default: glslangValidator or glslang in $VULKAN_SDK/Bin, then PATH)")
     ap.add_argument("--spirv-val", help="spirv-val to use (default: next to glslangValidator, then PATH)")
     ap.add_argument("--no-validate", action="store_true", help="don't run spirv-val")
     ap.add_argument("--work", help="directory for intermediate files (default: <out>.work)")
@@ -946,13 +949,15 @@ def main():
         return 0
 
     # --- Up to date? ---
-    glslang = find_tool("glslangValidator", args.glslang)
+    glslang = find_tool(("glslangValidator", "glslang"), args.glslang)  # release archives ship only "glslang"
     if not glslang:
-        raise SystemExit("build_shaders: glslangValidator not found; install the Vulkan SDK or glslang, or pass --glslang")
+        raise SystemExit("build_shaders: glslangValidator not found. Install glslang or the Vulkan SDK and pass --glslang "
+                         "(make: GLSLANG=..., msbuild: /p:VkShaderGlslang=...), or build without the Vulkan renderer "
+                         "(make: BUILD_RENDERER_VULKAN=0)")
     spirv_val = None
     if not args.no_validate:
         beside = os.path.join(os.path.dirname(glslang), "spirv-val" + (".exe" if os.name == "nt" else ""))
-        spirv_val = args.spirv_val or (beside if os.path.isfile(beside) else find_tool("spirv-val", None))
+        spirv_val = args.spirv_val or (beside if os.path.isfile(beside) else find_tool(("spirv-val",), None))
 
     signature = "build_shaders: %s; %s" % (tool_version(glslang), " ".join(GLSLANG_ARGS))
     if not args.force and os.path.isfile(out) and read_signature(out) == "/* %s */" % signature:
