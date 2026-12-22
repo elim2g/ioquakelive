@@ -19,7 +19,15 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y libsdl2-dev \
           libfreetype-dev libogg-dev libvorbis-dev \
-          glslang-tools spirv-tools
+          spirv-tools
+    - name: Install glslang
+      # The same pinned Khronos release on every platform: glslang versions
+      # differ in the SPIR-V they emit (e.g. for discard), not just in bytes.
+      run: |
+        curl -sSfL -o "$RUNNER_TEMP/glslang.tar.gz" https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-linux-x86_64-release.tar.gz
+        echo "d0b5b4e5c49555481787cbe609dc1852e5b3c2c077d2ff2c1c1286f2d8697b9c  $RUNNER_TEMP/glslang.tar.gz" | sha256sum -c -
+        mkdir -p "$RUNNER_TEMP/glslang" && tar xzf "$RUNNER_TEMP/glslang.tar.gz" -C "$RUNNER_TEMP/glslang"
+        echo "$RUNNER_TEMP/glslang/bin" >> "$GITHUB_PATH"
     - name: Compile
       run: make release -j$(nproc)
     - name: Stage build outputs
@@ -51,7 +59,14 @@ jobs:
       # No brew sdl2: it is now sdl2-compat (SDL2 ABI over a dlopen'd SDL3),
       # which dies on user machines without Homebrew. SDL2 is built from the
       # code/SDL2 submodule below instead.
-      run: brew install freetype libogg libvorbis glslang spirv-tools
+      run: brew install freetype libogg libvorbis spirv-tools
+    - name: Install glslang
+      # Pinned to the release the other platforms use (see the Linux job).
+      run: |
+        curl -sSfL -o "$RUNNER_TEMP/glslang.tar.gz" https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-macos-universal-release.tar.gz
+        echo "acda3719606175cb4617ef6b510ddf5048d46b9106c7c4482c377b176cb43972  $RUNNER_TEMP/glslang.tar.gz" | shasum -a 256 -c -
+        mkdir -p "$RUNNER_TEMP/glslang" && tar xzf "$RUNNER_TEMP/glslang.tar.gz" -C "$RUNNER_TEMP/glslang"
+        echo "$RUNNER_TEMP/glslang/bin" >> "$GITHUB_PATH"
     - name: Build SDL2 from submodule
       run: |
         cmake -S code/SDL2 -B build/SDL2 \
@@ -398,7 +413,9 @@ jobs:
         python-version: '3.x'
 
     - name: Install glslang
-      # Pinned Khronos release, checked against the SHA-256 GitHub publishes for it.
+      # Pinned to the release the other platforms use (see the Linux job), checked
+      # against the SHA-256 GitHub publishes for it. Windows has no spirv-val here;
+      # the Linux and macOS jobs validate the same SPIR-V.
       shell: pwsh
       run: |
         $url  = "https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-windows-x86_64-release.zip"
