@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  renderervk shaders: code\renderervk\glsl\*.glsl -> SPIR-V -> a generated C file in
+  $(IntDir), compiled into the vulkan DLL. Imported by vulkan.vcxproj.
+
+  Needs Python 3 and glslangValidator (found in %VULKAN_SDK%\Bin, then PATH).
+  Override with /p:VkShaderPython=... and /p:VkShaderGlslang=...
+  The script skips the work when its output is newer than all of its inputs.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <VkShaderPython Condition="'$(VkShaderPython)' == ''">python</VkShaderPython>
+    <VkShaderScript>$(MSBuildThisFileDirectory)..\..\code\renderervk\glsl\build_shaders.py</VkShaderScript>
+    <VkShaderOutput>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntDir)', 'vk_shaders_spv.c'))</VkShaderOutput>
+    <VkShaderGlslangArg Condition="'$(VkShaderGlslang)' != ''">--glslang "$(VkShaderGlslang)"</VkShaderGlslangArg>
+    <BeforeClCompileTargets>$(BeforeClCompileTargets);VkBuildShaders</BeforeClCompileTargets>
+  </PropertyGroup>
+
+  <Target Name="VkBuildShaders">
+    <Exec Command="&quot;$(VkShaderPython)&quot; &quot;$(VkShaderScript)&quot; --out &quot;$(VkShaderOutput)&quot; $(VkShaderGlslangArg)" />
+    <ItemGroup>
+      <!-- Needs only vk_shaders.h, so the project's include list is replaced, not extended -->
+      <ClCompile Include="$(VkShaderOutput)">
+        <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)..\..\code\renderervk</AdditionalIncludeDirectories>
+      </ClCompile>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="VkCleanShaders" AfterTargets="Clean">
+    <Delete Files="$(VkShaderOutput)" />
+    <RemoveDir Directories="$(VkShaderOutput).work" />
+  </Target>
+</Project>

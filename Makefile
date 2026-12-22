@@ -1744,6 +1744,8 @@ Q3RVKOBJ = \
   $(B)/renderervk/q_math.o \
   $(B)/renderervk/tr_subs.o
 
+include $(RVKDIR)/glsl/shaders.mk
+
 ifneq ($(USE_INTERNAL_JPEG),0)
   JPGOBJ = \
     $(B)/renderergl2/jaricom.o \
