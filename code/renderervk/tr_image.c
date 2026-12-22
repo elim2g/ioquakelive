@@ -28,7 +28,7 @@ static byte s_intensitytable[256];
 static unsigned char s_gammatable[256];
 static qboolean s_rampWritten;  // [vk] this window's hardware gamma ramp was changed
 
-void VKimp_RestoreGamma(void);  // [vk] sdl_vkimp.c
+void VKimp_RestoreGamma(void);  // [vk] sdl_vkimp.c (vk_imp.h pulls Vulkan headers into the front end)
 
 int gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
 int gl_filter_max = GL_LINEAR;

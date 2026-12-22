@@ -390,19 +390,19 @@ static void VKimp_FillConfig(void) {
     glConfig.extensions_string[0] = 0;
 
     // probed with the ramp the display already has, read and written back unchanged: SDL's
-    // read can succeed where setting can't (Wayland, sdl2-compat return a made-up identity)
-    s_haveOriginalRamp = SDL_GetWindowGammaRamp(SDL_window, s_originalRamp[0], s_originalRamp[1], s_originalRamp[2]) >= 0 &&
-                         SDL_SetWindowGammaRamp(SDL_window, s_originalRamp[0], s_originalRamp[1], s_originalRamp[2]) >= 0;
+    // read can succeed where setting can't (Wayland, X11, sdl2-compat return a made-up identity)
+    s_haveOriginalRamp = qfalse;
 #ifdef _WIN32
     // hardware gamma doesn't work over remote desktop
     if (GetSystemMetrics(SM_REMOTESESSION)) {
-        glConfig.deviceSupportsGamma = qfalse;
-    } else {
-        glConfig.deviceSupportsGamma = !r_ignorehwgamma->integer && s_haveOriginalRamp;
-    }
-#else
-    glConfig.deviceSupportsGamma = !r_ignorehwgamma->integer && s_haveOriginalRamp;
+        ri.Printf(PRINT_ALL, "Detected running in Terminal Services session, disabling hardware gamma support.\n");
+    } else
 #endif
+    if (!r_ignorehwgamma->integer) {
+        s_haveOriginalRamp = SDL_GetWindowGammaRamp(SDL_window, s_originalRamp[0], s_originalRamp[1], s_originalRamp[2]) >= 0 &&
+                             SDL_SetWindowGammaRamp(SDL_window, s_originalRamp[0], s_originalRamp[1], s_originalRamp[2]) >= 0;
+    }
+    glConfig.deviceSupportsGamma = s_haveOriginalRamp;
 }
 
 
