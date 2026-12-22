@@ -1732,17 +1732,71 @@ ifneq ($(USE_RENDERER_DLOPEN), 0)
 endif
 
 Q3RVKOBJ = \
-  $(B)/renderervk/vk_bootstrap.o \
+  $(B)/renderervk/tr_animation.o \
+  $(B)/renderervk/tr_backend.o \
+  $(B)/renderervk/tr_bsp.o \
+  $(B)/renderervk/tr_cmds.o \
+  $(B)/renderervk/tr_curve.o \
+  $(B)/renderervk/tr_extramath.o \
+  $(B)/renderervk/tr_fbo.o \
+  $(B)/renderervk/tr_flares.o \
+  $(B)/renderervk/tr_stbtt.o \
+  $(B)/renderervk/tr_fontstash.o \
+  $(B)/renderervk/tr_font_gl.o \
+  $(B)/renderervk/tr_glsl.o \
+  $(B)/renderervk/tr_image.o \
+  $(B)/renderervk/tr_image_bmp.o \
+  $(B)/renderervk/tr_image_jpg.o \
+  $(B)/renderervk/tr_image_pcx.o \
+  $(B)/renderervk/tr_image_png.o \
+  $(B)/renderervk/tr_image_tga.o \
+  $(B)/renderervk/tr_image_dds.o \
+  $(B)/renderervk/tr_init.o \
+  $(B)/renderervk/tr_light.o \
+  $(B)/renderervk/tr_main.o \
+  $(B)/renderervk/tr_marks.o \
+  $(B)/renderervk/tr_mesh.o \
+  $(B)/renderervk/tr_model.o \
+  $(B)/renderervk/tr_model_iqm.o \
+  $(B)/renderervk/tr_noise.o \
+  $(B)/renderervk/tr_postprocess.o \
+  $(B)/renderervk/tr_scene.o \
+  $(B)/renderervk/tr_shade.o \
+  $(B)/renderervk/tr_shade_calc.o \
+  $(B)/renderervk/tr_shader.o \
+  $(B)/renderervk/tr_shadows.o \
+  $(B)/renderervk/tr_sky.o \
+  $(B)/renderervk/tr_surface.o \
+  $(B)/renderervk/tr_vbo.o \
+  $(B)/renderervk/tr_world.o \
+  \
+  $(B)/renderervk/vk_buffer.o \
   $(B)/renderervk/vk_device.o \
   $(B)/renderervk/vk_frame.o \
+  $(B)/renderervk/vk_image.o \
+  $(B)/renderervk/vk_init.o \
   $(B)/renderervk/vk_instance.o \
+  $(B)/renderervk/vk_pipeline.o \
+  $(B)/renderervk/vk_qgl.o \
+  $(B)/renderervk/vk_shader.o \
+  $(B)/renderervk/vk_spirv.o \
+  $(B)/renderervk/vk_state.o \
   $(B)/renderervk/vk_swapchain.o \
+  $(B)/renderervk/vk_upload.o \
   $(B)/renderervk/vk_vma.o \
   $(B)/renderervk/volk.o \
+  \
+  $(B)/renderervk/sdl_gamma.o \
   $(B)/renderervk/sdl_vkimp.o \
   $(B)/renderervk/q_shared.o \
+  $(B)/renderervk/puff.o \
   $(B)/renderervk/q_math.o \
   $(B)/renderervk/tr_subs.o
+
+# a GL call left in the forked code fails the link instead of the load
+ifeq ($(PLATFORM),linux)
+  RVK_LDFLAGS = -Wl,--no-undefined
+endif
 
 include $(RVKDIR)/glsl/shaders.mk
 
@@ -2020,9 +2074,9 @@ $(B)/opengl2$(SHLIBNAME): $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ)
 	$(Q)$(CC) $(CFLAGS) $(SHLIBLDFLAGS) -o $@ $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ) \
 		$(THREAD_LIBS) $(LIBSDLMAIN) $(RENDERER_LIBS) $(LIBS)
 # linked by the C++ driver for VMA's runtime
-$(B)/vulkan$(SHLIBNAME): $(Q3RVKOBJ)
+$(B)/vulkan$(SHLIBNAME): $(Q3RVKOBJ) $(JPGOBJ)
 	$(echo_cmd) "LD $@"
-	$(Q)$(CXX) $(CFLAGS) $(SHLIBLDFLAGS) -o $@ $(Q3RVKOBJ) \
+	$(Q)$(CXX) $(CFLAGS) $(SHLIBLDFLAGS) $(RVK_LDFLAGS) -o $@ $(Q3RVKOBJ) $(JPGOBJ) \
 		$(THREAD_LIBS) $(LIBSDLMAIN) $(RENDERER_LIBS) $(LIBS)
 else
 $(B)/$(CLIENTBIN)_opengl2$(FULLBINEXT): $(Q3OBJ) $(Q3R2OBJ) $(Q3R2STRINGOBJ) $(JPGOBJ) $(LIBSDLMAIN)
@@ -2384,6 +2438,9 @@ $(B)/renderervk/%.o: $(CMDIR)/%.c
 	$(DO_RVK_CC)
 
 $(B)/renderervk/%.o: $(SDLDIR)/%.c
+	$(DO_RVK_CC)
+
+$(B)/renderervk/%.o: $(RCOMMONDIR)/%.c
 	$(DO_RVK_CC)
 
 $(B)/renderervk/%.o: $(VOLKDIR)/%.c

@@ -37,9 +37,11 @@ typedef struct FBO_s {
     uint32_t colorBuffers[16];
     int colorFormat;
     struct image_s* colorImage[16];
+    int             colorFace[16];  // [vk] cube face of colorImage[i] it renders to
 
     uint32_t depthBuffer;
     int depthFormat;
+    struct image_s* depthImage;  // [vk] attached depth texture; depthBuffer is a renderbuffer the FBO owns
 
     uint32_t stencilBuffer;
     int stencilFormat;

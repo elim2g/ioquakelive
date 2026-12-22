@@ -51,8 +51,8 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>..\..\code\SDL2\include;..\..\code\Vulkan-Headers\include;..\..\code\volk;..\..\code\VulkanMemoryAllocator\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_WIN32;WIN32;_WINDOWS;_CRT_SECURE_NO_DEPRECATE;USE_ICON;USE_RENDERER_DLOPEN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>..\..\code\SDL2\include;..\..\code\Vulkan-Headers\include;..\..\code\volk;..\..\code\VulkanMemoryAllocator\include;..\..\code\zlib;..\..\code\jpeg-8c;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_WIN32;WIN32;_WINDOWS;_CRT_SECURE_NO_DEPRECATE;USE_ICON;USE_RENDERER_DLOPEN;USE_INTERNAL_JPEG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level4</WarningLevel>
       <CompileAs>CompileAsC</CompileAs>
       <FloatingPointModel>Fast</FloatingPointModel>
@@ -102,16 +102,219 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\..\code\qcommon\puff.c" />
     <ClCompile Include="..\..\code\qcommon\q_math.c" />
     <ClCompile Include="..\..\code\qcommon\q_shared.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_animation.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_backend.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_bsp.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_cmds.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_curve.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_extramath.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_fbo.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_flares.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_font_gl.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_glsl.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_image.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_image_dds.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_init.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_light.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_main.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_marks.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_mesh.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_model.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_model_iqm.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_postprocess.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_scene.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_shade.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_shade_calc.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_shader.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_shadows.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_sky.c" />
     <ClCompile Include="..\..\code\renderervk\tr_subs.c" />
-    <ClCompile Include="..\..\code\renderervk\vk_bootstrap.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_surface.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_vbo.c" />
+    <ClCompile Include="..\..\code\renderervk\tr_world.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_buffer.c" />
     <ClCompile Include="..\..\code\renderervk\vk_device.c" />
     <ClCompile Include="..\..\code\renderervk\vk_frame.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_image.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_init.c" />
     <ClCompile Include="..\..\code\renderervk\vk_instance.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_pipeline.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_qgl.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_shader.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_spirv.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_state.c" />
     <ClCompile Include="..\..\code\renderervk\vk_swapchain.c" />
+    <ClCompile Include="..\..\code\renderervk\vk_upload.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_fontstash.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_image_bmp.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_image_jpg.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_image_pcx.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_image_png.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_image_tga.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_noise.c" />
+    <ClCompile Include="..\..\code\renderercommon\tr_stbtt.c" />
+    <ClCompile Include="..\..\code\sdl\sdl_gamma.c" />
     <ClCompile Include="..\..\code\sdl\sdl_vkimp.c" />
     <!-- Third-party: their own warning levels are not ours to fix -->
+    <ClCompile Include="..\..\code\jpeg-8c\jaricom.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcapimin.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcapistd.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcarith.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jccoefct.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jccolor.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcdctmgr.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jchuff.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcinit.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcmainct.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcmarker.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcmaster.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcomapi.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcparam.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcprepct.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jcsample.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jctrans.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdapimin.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdapistd.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdarith.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdatadst.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdatasrc.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdcoefct.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdcolor.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jddctmgr.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdhuff.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdinput.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdmainct.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdmarker.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdmaster.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdmerge.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdpostct.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdsample.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jdtrans.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jerror.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jfdctflt.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jfdctfst.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jfdctint.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jidctflt.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jidctfst.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jidctint.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jmemmgr.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jmemnobs.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jquant1.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jquant2.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\jpeg-8c\jutils.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\zlib\adler32.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\zlib\crc32.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\zlib\inffast.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\zlib\inflate.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\zlib\inftrees.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="..\..\code\zlib\zutil.c">
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
     <ClCompile Include="..\..\code\renderervk\vk_vma.cpp">
       <CompileAs>CompileAsCpp</CompileAs>
       <LanguageStandard>stdcpp17</LanguageStandard>
@@ -124,6 +327,8 @@
   <ItemGroup>
     <ClInclude Include="..\..\code\renderervk\vk_imp.h" />
     <ClInclude Include="..\..\code\renderervk\vk_local.h" />
+    <ClInclude Include="..\..\code\renderervk\vk_program.h" />
+    <ClInclude Include="..\..\code\renderervk\vk_state.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\code\SDL2\VisualC\SDL\SDL.vcxproj">

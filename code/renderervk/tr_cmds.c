@@ -331,6 +331,10 @@ void RE_BeginFrame(stereoFrame_t stereoFrame) {
     }
     glState.finishCalled = qfalse;
 
+    // [vk] r_framesInFlight changes and a stale swapchain, while no frame is recording.
+    // With no window area the frame is still drawn, just not presented.
+    VK_BeginFrame();
+
     tr.frameCount++;
     tr.frameSceneNum = 0;
 

@@ -41,7 +41,7 @@ void R_DrawElements(int numIndexes, int firstIndex) {
     if (tess.useCacheVao) {
         VaoCache_DrawElements(numIndexes, firstIndex);
     } else {
-        qglDrawElements(GL_TRIANGLES, numIndexes, GL_INDEX_TYPE, BUFFER_OFFSET(firstIndex * sizeof(glIndex_t)));
+        vk_draw_elements(numIndexes, firstIndex, 0);  // [vk]
     }
 }
 

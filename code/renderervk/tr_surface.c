@@ -1180,47 +1180,32 @@ void RB_SurfaceVaoMdvMesh(srfVaoMdvMesh_t* surface) {
 
     if (surface->mdvModel->numFrames > 1) {
         int frameOffset, attribIndex;
-        vaoAttrib_t* vAtb;
 
         glState.vertexAnimation = qtrue;
 
-        if (glRefConfig.vertexArrayObject) {
-            qglBindBuffer(GL_ARRAY_BUFFER, surface->vao->vertexesVBO);
-        }
-
         frameOffset = refEnt->frame * surface->vao->frameSize;
 
+        // [vk] the frame offsets are added to the VAO's attribute offsets when the draw binds them
         attribIndex = ATTR_INDEX_POSITION;
-        vAtb = &surface->vao->attribs[attribIndex];
-        qglVertexAttribPointer(attribIndex, vAtb->count, vAtb->type, vAtb->normalized, vAtb->stride, BUFFER_OFFSET(vAtb->offset + frameOffset));
+        vk_vertex_attrib_offset(attribIndex, frameOffset);
 
         attribIndex = ATTR_INDEX_NORMAL;
-        vAtb = &surface->vao->attribs[attribIndex];
-        qglVertexAttribPointer(attribIndex, vAtb->count, vAtb->type, vAtb->normalized, vAtb->stride, BUFFER_OFFSET(vAtb->offset + frameOffset));
+        vk_vertex_attrib_offset(attribIndex, frameOffset);
 
         attribIndex = ATTR_INDEX_TANGENT;
-        vAtb = &surface->vao->attribs[attribIndex];
-        qglVertexAttribPointer(attribIndex, vAtb->count, vAtb->type, vAtb->normalized, vAtb->stride, BUFFER_OFFSET(vAtb->offset + frameOffset));
+        vk_vertex_attrib_offset(attribIndex, frameOffset);
 
         frameOffset = refEnt->oldframe * surface->vao->frameSize;
 
         attribIndex = ATTR_INDEX_POSITION2;
-        vAtb = &surface->vao->attribs[attribIndex];
-        qglVertexAttribPointer(attribIndex, vAtb->count, vAtb->type, vAtb->normalized, vAtb->stride, BUFFER_OFFSET(vAtb->offset + frameOffset));
+        vk_vertex_attrib_offset(attribIndex, frameOffset);
 
         attribIndex = ATTR_INDEX_NORMAL2;
-        vAtb = &surface->vao->attribs[attribIndex];
-        qglVertexAttribPointer(attribIndex, vAtb->count, vAtb->type, vAtb->normalized, vAtb->stride, BUFFER_OFFSET(vAtb->offset + frameOffset));
+        vk_vertex_attrib_offset(attribIndex, frameOffset);
 
         attribIndex = ATTR_INDEX_TANGENT2;
-        vAtb = &surface->vao->attribs[attribIndex];
-        qglVertexAttribPointer(attribIndex, vAtb->count, vAtb->type, vAtb->normalized, vAtb->stride, BUFFER_OFFSET(vAtb->offset + frameOffset));
+        vk_vertex_attrib_offset(attribIndex, frameOffset);
 
-        if (!glRefConfig.vertexArrayObject) {
-            attribIndex = ATTR_INDEX_TEXCOORD;
-            vAtb = &surface->vao->attribs[attribIndex];
-            qglVertexAttribPointer(attribIndex, vAtb->count, vAtb->type, vAtb->normalized, vAtb->stride, BUFFER_OFFSET(vAtb->offset));
-        }
     }
 
     RB_EndSurface();

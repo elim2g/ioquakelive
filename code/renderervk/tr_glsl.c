@@ -24,34 +24,35 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #include "tr_dsa.h"
 
-extern const char* fallbackShader_bokeh_vp;
-extern const char* fallbackShader_bokeh_fp;
-extern const char* fallbackShader_calclevels4x_vp;
-extern const char* fallbackShader_calclevels4x_fp;
-extern const char* fallbackShader_depthblur_vp;
-extern const char* fallbackShader_depthblur_fp;
-extern const char* fallbackShader_dlight_vp;
-extern const char* fallbackShader_dlight_fp;
-extern const char* fallbackShader_down4x_vp;
-extern const char* fallbackShader_down4x_fp;
-extern const char* fallbackShader_fogpass_vp;
-extern const char* fallbackShader_fogpass_fp;
-extern const char* fallbackShader_generic_vp;
-extern const char* fallbackShader_generic_fp;
-extern const char* fallbackShader_lightall_vp;
-extern const char* fallbackShader_lightall_fp;
-extern const char* fallbackShader_pshadow_vp;
-extern const char* fallbackShader_pshadow_fp;
-extern const char* fallbackShader_shadowfill_vp;
-extern const char* fallbackShader_shadowfill_fp;
-extern const char* fallbackShader_shadowmask_vp;
-extern const char* fallbackShader_shadowmask_fp;
-extern const char* fallbackShader_ssao_vp;
-extern const char* fallbackShader_ssao_fp;
-extern const char* fallbackShader_texturecolor_vp;
-extern const char* fallbackShader_texturecolor_fp;
-extern const char* fallbackShader_tonemap_vp;
-extern const char* fallbackShader_tonemap_fp;
+// [vk] shaders come from SPIR-V compiled at build time (vk_shader.c), not from GLSL text
+#define fallbackShader_bokeh_vp NULL
+#define fallbackShader_bokeh_fp NULL
+#define fallbackShader_calclevels4x_vp NULL
+#define fallbackShader_calclevels4x_fp NULL
+#define fallbackShader_depthblur_vp NULL
+#define fallbackShader_depthblur_fp NULL
+#define fallbackShader_dlight_vp NULL
+#define fallbackShader_dlight_fp NULL
+#define fallbackShader_down4x_vp NULL
+#define fallbackShader_down4x_fp NULL
+#define fallbackShader_fogpass_vp NULL
+#define fallbackShader_fogpass_fp NULL
+#define fallbackShader_generic_vp NULL
+#define fallbackShader_generic_fp NULL
+#define fallbackShader_lightall_vp NULL
+#define fallbackShader_lightall_fp NULL
+#define fallbackShader_pshadow_vp NULL
+#define fallbackShader_pshadow_fp NULL
+#define fallbackShader_shadowfill_vp NULL
+#define fallbackShader_shadowfill_fp NULL
+#define fallbackShader_shadowmask_vp NULL
+#define fallbackShader_shadowmask_fp NULL
+#define fallbackShader_ssao_vp NULL
+#define fallbackShader_ssao_fp NULL
+#define fallbackShader_texturecolor_vp NULL
+#define fallbackShader_texturecolor_fp NULL
+#define fallbackShader_tonemap_vp NULL
+#define fallbackShader_tonemap_fp NULL
 
 typedef struct uniformInfo_s {
     char* name;
@@ -156,205 +157,12 @@ static uniformInfo_t uniformsInfo[] =
         {"u_BoneMatrix", GLSL_MAT16_BONEMATRIX},
 };
 
-typedef enum {
-    GLSL_PRINTLOG_PROGRAM_INFO,
-    GLSL_PRINTLOG_SHADER_INFO,
-    GLSL_PRINTLOG_SHADER_SOURCE
-} glslPrintLog_t;
-
-static void GLSL_PrintLog(GLuint programOrShader, glslPrintLog_t type, qboolean developerOnly) {
-    char* msg;
-    static char msgPart[1024];
-    int maxLength = 0;
-    int i;
-    int printLevel = developerOnly ? PRINT_DEVELOPER : PRINT_ALL;
-
-    switch (type) {
-        case GLSL_PRINTLOG_PROGRAM_INFO:
-            ri.Printf(printLevel, "Program info log:\n");
-            qglGetProgramiv(programOrShader, GL_INFO_LOG_LENGTH, &maxLength);
-            break;
-
-        case GLSL_PRINTLOG_SHADER_INFO:
-            ri.Printf(printLevel, "Shader info log:\n");
-            qglGetShaderiv(programOrShader, GL_INFO_LOG_LENGTH, &maxLength);
-            break;
-
-        case GLSL_PRINTLOG_SHADER_SOURCE:
-            ri.Printf(printLevel, "Shader source:\n");
-            qglGetShaderiv(programOrShader, GL_SHADER_SOURCE_LENGTH, &maxLength);
-            break;
-    }
-
-    if (maxLength <= 0) {
-        ri.Printf(printLevel, "None.\n");
-        return;
-    }
-
-    if (maxLength < 1023)
-        msg = msgPart;
-    else
-        msg = ri.Malloc(maxLength);
-
-    switch (type) {
-        case GLSL_PRINTLOG_PROGRAM_INFO:
-            qglGetProgramInfoLog(programOrShader, maxLength, &maxLength, msg);
-            break;
-
-        case GLSL_PRINTLOG_SHADER_INFO:
-            qglGetShaderInfoLog(programOrShader, maxLength, &maxLength, msg);
-            break;
-
-        case GLSL_PRINTLOG_SHADER_SOURCE:
-            qglGetShaderSource(programOrShader, maxLength, &maxLength, msg);
-            break;
-    }
-
-    if (maxLength < 1023) {
-        msgPart[maxLength + 1] = '\0';
-
-        ri.Printf(printLevel, "%s\n", msgPart);
-    } else {
-        for (i = 0; i < maxLength; i += 1023) {
-            Q_strncpyz(msgPart, msg + i, sizeof(msgPart));
-
-            ri.Printf(printLevel, "%s", msgPart);
-        }
-
-        ri.Printf(printLevel, "\n");
-
-        ri.Free(msg);
-    }
-}
-
-static void GLSL_GetShaderHeader(GLenum shaderType, const GLchar* extra, char* dest, int size) {
-    float fbufWidthScale, fbufHeightScale;
-
-    dest[0] = '\0';
-
-    // HACK: abuse the GLSL preprocessor to turn GLSL 1.20 shaders into 1.30 ones
-    if (glRefConfig.glslMajorVersion > 1 || (glRefConfig.glslMajorVersion == 1 && glRefConfig.glslMinorVersion >= 30)) {
-        if (qglesMajorVersion >= 3 && glRefConfig.glslMajorVersion >= 3)
-            Q_strcat(dest, size, "#version 300 es\n");
-        else if (glRefConfig.glslMajorVersion > 1 || (glRefConfig.glslMajorVersion == 1 && glRefConfig.glslMinorVersion >= 50))
-            Q_strcat(dest, size, "#version 150\n");
-        else
-            Q_strcat(dest, size, "#version 130\n");
-
-        // `extra' may contain #extension which must be directly after #version
-        if (extra) {
-            Q_strcat(dest, size, extra);
-        }
-
-        if (qglesMajorVersion >= 2) {
-            Q_strcat(dest, size, "precision mediump float;\n");
-            Q_strcat(dest, size, "precision mediump sampler2DShadow;\n");
-        }
-
-        if (shaderType == GL_VERTEX_SHADER) {
-            Q_strcat(dest, size, "#define attribute in\n");
-            Q_strcat(dest, size, "#define varying out\n");
-        } else {
-            Q_strcat(dest, size, "#define varying in\n");
-
-            Q_strcat(dest, size, "out vec4 out_Color;\n");
-            Q_strcat(dest, size, "#define gl_FragColor out_Color\n");
-            Q_strcat(dest, size, "#define texture2D texture\n");
-            Q_strcat(dest, size, "#define textureCubeLod textureLod\n");
-            Q_strcat(dest, size, "#define shadow2D texture\n");
-        }
-    } else {
-        if (qglesMajorVersion >= 2) {
-            Q_strcat(dest, size, "#version 100\n");
-
-            if (extra) {
-                Q_strcat(dest, size, extra);
-            }
-
-            Q_strcat(dest, size, "precision mediump float;\n");
-
-            if (glRefConfig.shadowSamplers) {
-                Q_strcat(dest, size, "precision mediump sampler2DShadow;\n");
-                Q_strcat(dest, size, "#define shadow2D(a,b) shadow2DEXT(a,b)\n");
-            }
-        } else {
-            Q_strcat(dest, size, "#version 120\n");
-
-            if (extra) {
-                Q_strcat(dest, size, extra);
-            }
-
-            Q_strcat(dest, size, "#define shadow2D(a,b) shadow2D(a,b).r\n");
-        }
-    }
-
-    // HACK: add some macros to avoid extra uniforms and save speed and code maintenance
-    // Q_strcat(dest, size,
-    //		 va("#ifndef r_SpecularExponent\n#define r_SpecularExponent %f\n#endif\n", r_specularExponent->value));
-    // Q_strcat(dest, size,
-    //		 va("#ifndef r_SpecularScale\n#define r_SpecularScale %f\n#endif\n", r_specularScale->value));
-    // Q_strcat(dest, size,
-    //       va("#ifndef r_NormalScale\n#define r_NormalScale %f\n#endif\n", r_normalScale->value));
-
-    Q_strcat(dest, size, "#ifndef M_PI\n#define M_PI 3.14159265358979323846\n#endif\n");
-
-    // Q_strcat(dest, size, va("#ifndef MAX_SHADOWMAPS\n#define MAX_SHADOWMAPS %i\n#endif\n", MAX_SHADOWMAPS));
-
-    Q_strcat(dest, size,
-             va("#ifndef deformGen_t\n"
-                "#define deformGen_t\n"
-                "#define DGEN_WAVE_SIN %i\n"
-                "#define DGEN_WAVE_SQUARE %i\n"
-                "#define DGEN_WAVE_TRIANGLE %i\n"
-                "#define DGEN_WAVE_SAWTOOTH %i\n"
-                "#define DGEN_WAVE_INVERSE_SAWTOOTH %i\n"
-                "#define DGEN_BULGE %i\n"
-                "#define DGEN_MOVE %i\n"
-                "#endif\n",
-                DGEN_WAVE_SIN,
-                DGEN_WAVE_SQUARE,
-                DGEN_WAVE_TRIANGLE,
-                DGEN_WAVE_SAWTOOTH,
-                DGEN_WAVE_INVERSE_SAWTOOTH,
-                DGEN_BULGE,
-                DGEN_MOVE));
-
-    Q_strcat(dest, size,
-             va("#ifndef tcGen_t\n"
-                "#define tcGen_t\n"
-                "#define TCGEN_LIGHTMAP %i\n"
-                "#define TCGEN_TEXTURE %i\n"
-                "#define TCGEN_ENVIRONMENT_MAPPED %i\n"
-                "#define TCGEN_FOG %i\n"
-                "#define TCGEN_VECTOR %i\n"
-                "#endif\n",
-                TCGEN_LIGHTMAP,
-                TCGEN_TEXTURE,
-                TCGEN_ENVIRONMENT_MAPPED,
-                TCGEN_FOG,
-                TCGEN_VECTOR));
-
-    Q_strcat(dest, size,
-             va("#ifndef colorGen_t\n"
-                "#define colorGen_t\n"
-                "#define CGEN_LIGHTING_DIFFUSE %i\n"
-                "#endif\n",
-                CGEN_LIGHTING_DIFFUSE));
-
-    Q_strcat(dest, size,
-             va("#ifndef alphaGen_t\n"
-                "#define alphaGen_t\n"
-                "#define AGEN_LIGHTING_SPECULAR %i\n"
-                "#define AGEN_PORTAL %i\n"
-                "#endif\n",
-                AGEN_LIGHTING_SPECULAR,
-                AGEN_PORTAL));
-
-    fbufWidthScale = 1.0f / ((float)glConfig.vidWidth);
-    fbufHeightScale = 1.0f / ((float)glConfig.vidHeight);
-    Q_strcat(dest, size,
-             va("#ifndef r_FBufScale\n#define r_FBufScale vec2(%f, %f)\n#endif\n", fbufWidthScale, fbufHeightScale));
-
+/*
+ * [vk] The defines GLSL_GetShaderHeader added from cvars, which choose between the
+ * built shader configurations. The rest of that header (version, keyword and
+ * enum macros) is fixed, so the build script adds it.
+ */
+static void GLSL_GetConfigDefines(char* dest, int size) {
     if (r_pbr->integer)
         Q_strcat(dest, size, "#define USE_PBR\n");
 
@@ -369,235 +177,20 @@ static void GLSL_GetShaderHeader(GLenum shaderType, const GLchar* extra, char* d
         numRoughnessMips = MAX(1, numRoughnessMips - 2);
         Q_strcat(dest, size, va("#define ROUGHNESS_MIPS float(%d)\n", numRoughnessMips));
     }
-
-    // OK we added a lot of stuff but if we do something bad in the GLSL shaders then we want the proper line
-    // so we have to reset the line counting
-    Q_strcat(dest, size, "#line 0\n");
-}
-
-static int GLSL_CompileGPUShader(GLuint program, GLuint* prevShader, const GLchar* buffer, int size, GLenum shaderType) {
-    GLint compiled;
-    GLuint shader;
-
-    shader = qglCreateShader(shaderType);
-
-    qglShaderSource(shader, 1, (const GLchar**)&buffer, &size);
-
-    // compile shader
-    qglCompileShader(shader);
-
-    // check if shader compiled
-    qglGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
-    if (!compiled) {
-        GLSL_PrintLog(shader, GLSL_PRINTLOG_SHADER_SOURCE, qfalse);
-        GLSL_PrintLog(shader, GLSL_PRINTLOG_SHADER_INFO, qfalse);
-        ri.Error(ERR_DROP, "Couldn't compile shader");
-        return 0;
-    }
-
-    if (*prevShader) {
-        qglDetachShader(program, *prevShader);
-        qglDeleteShader(*prevShader);
-    }
-
-    // attach shader to program
-    qglAttachShader(program, shader);
-
-    *prevShader = shader;
-
-    return 1;
-}
-
-static int GLSL_LoadGPUShaderText(const char* name, const char* fallback, GLenum shaderType, char* dest, int destSize) {
-    char filename[MAX_QPATH];
-    GLchar* buffer = NULL;
-    const GLchar* shaderText = NULL;
-    int size;
-    int result;
-
-    if (shaderType == GL_VERTEX_SHADER) {
-        Com_sprintf(filename, sizeof(filename), "glsl/%s_vp.glsl", name);
-    } else {
-        Com_sprintf(filename, sizeof(filename), "glsl/%s_fp.glsl", name);
-    }
-
-    if (r_externalGLSL->integer) {
-        size = ri.FS_ReadFile(filename, (void**)&buffer);
-    } else {
-        size = 0;
-        buffer = NULL;
-    }
-
-    if (!buffer) {
-        if (fallback) {
-            ri.Printf(PRINT_DEVELOPER, "...loading built-in '%s'\n", filename);
-            shaderText = fallback;
-            size = strlen(shaderText);
-        } else {
-            ri.Printf(PRINT_DEVELOPER, "couldn't load '%s'\n", filename);
-            return 0;
-        }
-    } else {
-        ri.Printf(PRINT_DEVELOPER, "...loading '%s'\n", filename);
-        shaderText = buffer;
-    }
-
-    if (size > destSize) {
-        result = 0;
-    } else {
-        Q_strncpyz(dest, shaderText, size + 1);
-        result = 1;
-    }
-
-    if (buffer) {
-        ri.FS_FreeFile(buffer);
-    }
-
-    return result;
-}
-
-static void GLSL_LinkProgram(GLuint program) {
-    GLint linked;
-
-    qglLinkProgram(program);
-
-    qglGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        GLSL_PrintLog(program, GLSL_PRINTLOG_PROGRAM_INFO, qfalse);
-        ri.Error(ERR_DROP, "shaders failed to link");
-    }
-}
-
-static void GLSL_ShowProgramUniforms(GLuint program) {
-    int i, count, size;
-    GLenum type;
-    char uniformName[1000];
-
-    // query the number of active uniforms
-    qglGetProgramiv(program, GL_ACTIVE_UNIFORMS, &count);
-
-    // Loop over each of the active uniforms, and set their value
-    for (i = 0; i < count; i++) {
-        qglGetActiveUniform(program, i, sizeof(uniformName), NULL, &size, &type, uniformName);
-
-        ri.Printf(PRINT_DEVELOPER, "active uniform: '%s'\n", uniformName);
-    }
-}
-
-static int GLSL_InitGPUShader2(shaderProgram_t* program, const char* name, int attribs, const char* vpCode, const char* fpCode) {
-    ri.Printf(PRINT_DEVELOPER, "------- GPU shader -------\n");
-
-    if (strlen(name) >= MAX_QPATH) {
-        ri.Error(ERR_DROP, "GLSL_InitGPUShader2: \"%s\" is too long", name);
-    }
-
-    Q_strncpyz(program->name, name, sizeof(program->name));
-
-    program->program = qglCreateProgram();
-    program->attribs = attribs;
-
-    if (!(GLSL_CompileGPUShader(program->program, &program->vertexShader, vpCode, strlen(vpCode), GL_VERTEX_SHADER))) {
-        ri.Printf(PRINT_ALL, "GLSL_InitGPUShader2: Unable to load \"%s\" as GL_VERTEX_SHADER\n", name);
-        qglDeleteProgram(program->program);
-        return 0;
-    }
-
-    if (fpCode) {
-        if (!(GLSL_CompileGPUShader(program->program, &program->fragmentShader, fpCode, strlen(fpCode), GL_FRAGMENT_SHADER))) {
-            ri.Printf(PRINT_ALL, "GLSL_InitGPUShader2: Unable to load \"%s\" as GL_FRAGMENT_SHADER\n", name);
-            qglDeleteProgram(program->program);
-            return 0;
-        }
-    }
-
-    if (attribs & ATTR_POSITION)
-        qglBindAttribLocation(program->program, ATTR_INDEX_POSITION, "attr_Position");
-
-    if (attribs & ATTR_TEXCOORD)
-        qglBindAttribLocation(program->program, ATTR_INDEX_TEXCOORD, "attr_TexCoord0");
-
-    if (attribs & ATTR_LIGHTCOORD)
-        qglBindAttribLocation(program->program, ATTR_INDEX_LIGHTCOORD, "attr_TexCoord1");
-
-    //  if(attribs & ATTR_TEXCOORD2)
-    //      qglBindAttribLocation(program->program, ATTR_INDEX_TEXCOORD2, "attr_TexCoord2");
-
-    //  if(attribs & ATTR_TEXCOORD3)
-    //      qglBindAttribLocation(program->program, ATTR_INDEX_TEXCOORD3, "attr_TexCoord3");
-
-    if (attribs & ATTR_TANGENT)
-        qglBindAttribLocation(program->program, ATTR_INDEX_TANGENT, "attr_Tangent");
-
-    if (attribs & ATTR_NORMAL)
-        qglBindAttribLocation(program->program, ATTR_INDEX_NORMAL, "attr_Normal");
-
-    if (attribs & ATTR_COLOR)
-        qglBindAttribLocation(program->program, ATTR_INDEX_COLOR, "attr_Color");
-
-    if (attribs & ATTR_PAINTCOLOR)
-        qglBindAttribLocation(program->program, ATTR_INDEX_PAINTCOLOR, "attr_PaintColor");
-
-    if (attribs & ATTR_LIGHTDIRECTION)
-        qglBindAttribLocation(program->program, ATTR_INDEX_LIGHTDIRECTION, "attr_LightDirection");
-
-    if (attribs & ATTR_BONE_INDEXES)
-        qglBindAttribLocation(program->program, ATTR_INDEX_BONE_INDEXES, "attr_BoneIndexes");
-
-    if (attribs & ATTR_BONE_WEIGHTS)
-        qglBindAttribLocation(program->program, ATTR_INDEX_BONE_WEIGHTS, "attr_BoneWeights");
-
-    if (attribs & ATTR_POSITION2)
-        qglBindAttribLocation(program->program, ATTR_INDEX_POSITION2, "attr_Position2");
-
-    if (attribs & ATTR_NORMAL2)
-        qglBindAttribLocation(program->program, ATTR_INDEX_NORMAL2, "attr_Normal2");
-
-    if (attribs & ATTR_TANGENT2)
-        qglBindAttribLocation(program->program, ATTR_INDEX_TANGENT2, "attr_Tangent2");
-
-    GLSL_LinkProgram(program->program);
-
-    return 1;
 }
 
 static int GLSL_InitGPUShader(shaderProgram_t* program, const char* name, int attribs, qboolean fragmentShader, const GLchar* extra, qboolean addHeader, const char* fallback_vp, const char* fallback_fp) {
-    char vpCode[32000];
-    char fpCode[32000];
-    char* postHeader;
-    int size;
-    int result;
+    char defines[2048];
 
-    size = sizeof(vpCode);
+    defines[0] = '\0';
+    if (extra) {
+        Q_strcat(defines, sizeof(defines), extra);
+    }
     if (addHeader) {
-        GLSL_GetShaderHeader(GL_VERTEX_SHADER, extra, vpCode, size);
-        postHeader = &vpCode[strlen(vpCode)];
-        size -= strlen(vpCode);
-    } else {
-        postHeader = &vpCode[0];
+        GLSL_GetConfigDefines(defines, sizeof(defines));
     }
 
-    if (!GLSL_LoadGPUShaderText(name, fallback_vp, GL_VERTEX_SHADER, postHeader, size)) {
-        return 0;
-    }
-
-    if (fragmentShader) {
-        size = sizeof(fpCode);
-        if (addHeader) {
-            GLSL_GetShaderHeader(GL_FRAGMENT_SHADER, extra, fpCode, size);
-            postHeader = &fpCode[strlen(fpCode)];
-            size -= strlen(fpCode);
-        } else {
-            postHeader = &fpCode[0];
-        }
-
-        if (!GLSL_LoadGPUShaderText(name, fallback_fp, GL_FRAGMENT_SHADER, postHeader, size)) {
-            return 0;
-        }
-    }
-
-    result = GLSL_InitGPUShader2(program, name, attribs, vpCode, fragmentShader ? fpCode : NULL);
-
-    return result;
+    return vk_program_create(program, name, defines, attribs);  // [vk]
 }
 
 void GLSL_InitUniforms(shaderProgram_t* program) {
@@ -607,7 +200,7 @@ void GLSL_InitUniforms(shaderProgram_t* program) {
 
     size = 0;
     for (i = 0; i < UNIFORM_COUNT; i++) {
-        uniforms[i] = qglGetUniformLocation(program->program, uniformsInfo[i].name);
+        uniforms[i] = vk_program_bind_uniform(program, i, uniformsInfo[i].name) ? i : -1;  // [vk]
 
         if (uniforms[i] == -1)
             continue;
@@ -648,8 +241,7 @@ void GLSL_InitUniforms(shaderProgram_t* program) {
 }
 
 void GLSL_FinishGPUShader(shaderProgram_t* program) {
-    GLSL_ShowProgramUniforms(program->program);
-    GL_CheckErrors();
+    (void)program;  // [vk] nothing to validate: the SPIR-V was checked at build time
 }
 
 void GLSL_SetUniformInt(shaderProgram_t* program, int uniformNum, GLint value) {
@@ -670,7 +262,7 @@ void GLSL_SetUniformInt(shaderProgram_t* program, int uniformNum, GLint value) {
 
     *compare = value;
 
-    qglProgramUniform1iEXT(program->program, uniforms[uniformNum], value);
+    vk_program_set_uniform(program, uniformNum, &value, sizeof(value), 1);  // [vk]
 }
 
 void GLSL_SetUniformFloat(shaderProgram_t* program, int uniformNum, GLfloat value) {
@@ -691,7 +283,7 @@ void GLSL_SetUniformFloat(shaderProgram_t* program, int uniformNum, GLfloat valu
 
     *compare = value;
 
-    qglProgramUniform1fEXT(program->program, uniforms[uniformNum], value);
+    vk_program_set_uniform(program, uniformNum, &value, sizeof(value), 1);  // [vk]
 }
 
 void GLSL_SetUniformVec2(shaderProgram_t* program, int uniformNum, const vec2_t v) {
@@ -713,7 +305,7 @@ void GLSL_SetUniformVec2(shaderProgram_t* program, int uniformNum, const vec2_t 
     compare[0] = v[0];
     compare[1] = v[1];
 
-    qglProgramUniform2fEXT(program->program, uniforms[uniformNum], v[0], v[1]);
+    vk_program_set_uniform(program, uniformNum, v, sizeof(vec_t) * 2, 1);  // [vk]
 }
 
 void GLSL_SetUniformVec3(shaderProgram_t* program, int uniformNum, const vec3_t v) {
@@ -734,7 +326,7 @@ void GLSL_SetUniformVec3(shaderProgram_t* program, int uniformNum, const vec3_t 
 
     VectorCopy(v, compare);
 
-    qglProgramUniform3fEXT(program->program, uniforms[uniformNum], v[0], v[1], v[2]);
+    vk_program_set_uniform(program, uniformNum, v, sizeof(vec_t) * 3, 1);  // [vk]
 }
 
 void GLSL_SetUniformVec4(shaderProgram_t* program, int uniformNum, const vec4_t v) {
@@ -755,7 +347,7 @@ void GLSL_SetUniformVec4(shaderProgram_t* program, int uniformNum, const vec4_t 
 
     VectorCopy4(v, compare);
 
-    qglProgramUniform4fEXT(program->program, uniforms[uniformNum], v[0], v[1], v[2], v[3]);
+    vk_program_set_uniform(program, uniformNum, v, sizeof(vec_t) * 4, 1);  // [vk]
 }
 
 void GLSL_SetUniformFloat5(shaderProgram_t* program, int uniformNum, const vec5_t v) {
@@ -776,7 +368,7 @@ void GLSL_SetUniformFloat5(shaderProgram_t* program, int uniformNum, const vec5_
 
     VectorCopy5(v, compare);
 
-    qglProgramUniform1fvEXT(program->program, uniforms[uniformNum], 5, v);
+    vk_program_set_uniform(program, uniformNum, v, sizeof(vec_t), 5);  // [vk]
 }
 
 void GLSL_SetUniformMat4(shaderProgram_t* program, int uniformNum, const mat4_t matrix) {
@@ -797,7 +389,16 @@ void GLSL_SetUniformMat4(shaderProgram_t* program, int uniformNum, const mat4_t 
 
     Mat4Copy(matrix, compare);
 
-    qglProgramUniformMatrix4fvEXT(program->program, uniforms[uniformNum], 1, GL_FALSE, matrix);
+    if (uniformNum == UNIFORM_MODELVIEWPROJECTIONMATRIX) {
+        // clip z from GL's [-w, w] to Vulkan's [0, w]: z' = (z + w) / 2, so depth values match GL's
+        static const mat4_t glToVulkanDepth = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0.5f, 1};
+        mat4_t              corrected;
+
+        Mat4Multiply(glToVulkanDepth, matrix, corrected);
+        vk_program_set_uniform(program, uniformNum, corrected, sizeof(mat4_t), 1);  // [vk]
+    } else {
+        vk_program_set_uniform(program, uniformNum, matrix, sizeof(mat4_t), 1);  // [vk]
+    }
 }
 
 void GLSL_SetUniformMat4BoneMatrix(shaderProgram_t* program, int uniformNum, /*const*/ mat4_t* matrix, int numMatricies) {
@@ -825,22 +426,12 @@ void GLSL_SetUniformMat4BoneMatrix(shaderProgram_t* program, int uniformNum, /*c
 
     Com_Memcpy(compare, matrix, numMatricies * sizeof(mat4_t));
 
-    qglProgramUniformMatrix4fvEXT(program->program, uniforms[uniformNum], numMatricies, GL_FALSE, &matrix[0][0]);
+    vk_program_set_uniform(program, uniformNum, &matrix[0][0], sizeof(mat4_t), numMatricies);  // [vk]
 }
 
 void GLSL_DeleteGPUShader(shaderProgram_t* program) {
     if (program->program) {
-        if (program->vertexShader) {
-            qglDetachShader(program->program, program->vertexShader);
-            qglDeleteShader(program->vertexShader);
-        }
-
-        if (program->fragmentShader) {
-            qglDetachShader(program->program, program->fragmentShader);
-            qglDeleteShader(program->fragmentShader);
-        }
-
-        qglDeleteProgram(program->program);
+        vk_program_free(program);
 
         if (program->uniformBuffer) {
             ri.Free(program->uniformBuffer);
@@ -1254,7 +845,8 @@ void GLSL_InitGPUShaders(void) {
     }
 
     // GLSL 1.10+ or GL_EXT_shadow_samplers extension are required for sampler2DShadow type
-    if (glRefConfig.glslMajorVersion > 1 || (glRefConfig.glslMajorVersion == 1 && glRefConfig.glslMinorVersion >= 10) || glRefConfig.shadowSamplers) {
+    // [vk] only sun shadows use it, and its defines carry cvar values the prebuilt SPIR-V can't
+    if (r_sunlightMode->integer && (glRefConfig.glslMajorVersion > 1 || (glRefConfig.glslMajorVersion == 1 && glRefConfig.glslMinorVersion >= 10) || glRefConfig.shadowSamplers)) {
         attribs = ATTR_POSITION | ATTR_TEXCOORD;
         extradefines[0] = '\0';
 
@@ -1363,6 +955,8 @@ void GLSL_InitGPUShaders(void) {
 
     endTime = ri.Milliseconds();
 
+    vk_shader_check_coverage();  // [vk]
+
     ri.Printf(PRINT_ALL, "loaded %i GLSL shaders (%i gen, %i light, %i etc) in %5.2f seconds\n",
               numGenShaders + numLightShaders + numEtcShaders, numGenShaders, numLightShaders,
               numEtcShaders, (endTime - startTime) / 1000.0);
@@ -1373,10 +967,7 @@ void GLSL_ShutdownGPUShaders(void) {
 
     ri.Printf(PRINT_ALL, "------- GLSL_ShutdownGPUShaders -------\n");
 
-    for (i = 0; i < ATTR_INDEX_COUNT && i < glRefConfig.maxVertexAttribs; i++)
-        qglDisableVertexAttribArray(i);
-
-    GL_BindNullProgram();
+    GLSL_BindProgram(NULL);
 
     for (i = 0; i < GENERICDEF_COUNT; i++)
         GLSL_DeleteGPUShader(&tr.genericShader[i]);
@@ -1410,6 +1001,8 @@ void GLSL_ShutdownGPUShaders(void) {
         GLSL_DeleteGPUShader(&tr.depthBlurShader[i]);
 }
 
+static shaderProgram_t* s_boundProgram;  // what GL_UseProgram tracked
+
 void GLSL_BindProgram(shaderProgram_t* program) {
     GLuint programObject = program ? program->program : 0;
     char* name = program ? program->name : "NULL";
@@ -1419,8 +1012,13 @@ void GLSL_BindProgram(shaderProgram_t* program) {
         GLimp_LogComment(va("--- GLSL_BindProgram( %s ) ---\n", name));
     }
 
-    if (GL_UseProgram(programObject))
+    if (s_boundProgram != program) {
+        s_boundProgram = program;
+        vk_bind_program(program);
         backEnd.pc.c_glslShaderBinds++;
+    }
+
+    (void)programObject;
 }
 
 shaderProgram_t* GLSL_GetGenericShaderProgram(int stage) {

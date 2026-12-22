@@ -354,7 +354,7 @@ static void VKimp_FillConfig(void) {
     glConfig.hardwareType        = GLHW_GENERIC;
     glConfig.colorBits           = 24;
     glConfig.depthBits           = 24;
-    glConfig.stencilBits         = 8;
+    glConfig.stencilBits         = 0;  // stencil passes (r_measureOverdraw, stencil shadows) aren't supported
     glConfig.maxTextureSize      = props->limits.maxImageDimension2D;
     glConfig.numTextureUnits     = 8;
     glConfig.textureCompression  = TC_NONE;

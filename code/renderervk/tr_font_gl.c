@@ -75,13 +75,19 @@ static unsigned int R_Font_PackColor(const vec4_t c) {
 // shader (texture * vertexColor) gives antialiased coloured text.  DSA (by
 // texture name), so it works at init time; GL_BindToTMU is a per-frame backend
 // helper and must not be used here.
-static void R_Font_SetTexParams(GLuint tex) {
-    qglTextureParameteriEXT(tex, GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_ONE);
-    qglTextureParameteriEXT(tex, GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_G, GL_ONE);
-    qglTextureParameteriEXT(tex, GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_ONE);
-    qglTextureParameteriEXT(tex, GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_RED);
-    qglTextureParameteriEXT(tex, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    qglTextureParameteriEXT(tex, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+/*
+ * [vk] Single-channel storage read back as coverage (1,1,1,R): the Vulkan form of
+ * the GL swizzle. Linear filtering follows from the image having no mipmaps.
+ * Starts cleared, so regions fontstash hasn't filled read as empty.
+ */
+static void R_Font_SetStorage(int width, int height) {
+    byte *zero = (byte *)calloc((size_t)width * height, 1);
+
+    vk_image_alloc(fontImage, width, height, 1, GL_R8, VK_IMAGE_COVERAGE);
+    if (zero != NULL) {
+        vk_image_upload(fontImage, 0, 0, 0, 0, width, height, GL_RED, GL_UNSIGNED_BYTE, 0, zero);
+        free(zero);
+    }
 }
 
 static int RB_Font_renderCreate(void *uptr, int width, int height) {
@@ -105,10 +111,9 @@ static int RB_Font_renderCreate(void *uptr, int width, int height) {
     if (fontImage == NULL)
         return 0;
 
-    // Redefine as single-channel GL_R8 with a coverage swizzle (DSA - no bind).
-    qglTextureImage2DEXT(fontImage->texnum, GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
-    R_Font_SetTexParams(fontImage->texnum);
+    // [vk] Redefine as single-channel R8 with a coverage swizzle.
     fontImage->internalFormat = GL_R8;
+    R_Font_SetStorage(width, height);
     fontImage->width = fontImage->uploadWidth = width;
     fontImage->height = fontImage->uploadHeight = height;
 
@@ -117,7 +122,6 @@ static int RB_Font_renderCreate(void *uptr, int width, int height) {
     fontAtlasWidth = width;
     fontAtlasHeight = height;
 
-    GL_CheckErrors();
     return 1;
 }
 
@@ -125,17 +129,15 @@ static int RB_Font_renderResize(void *uptr, int width, int height) {
     if (fontImage == NULL)
         return RB_Font_renderCreate(uptr, width, height);
 
-    // Reuse the same texture object / image_t / shader, redefine storage only.
+    // Reuse the same image_t / shader, redefine storage only.
     // fontstash re-marks all existing glyphs dirty, so content is re-uploaded.
-    qglTextureImage2DEXT(fontImage->texnum, GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
-    R_Font_SetTexParams(fontImage->texnum);
+    R_Font_SetStorage(width, height);
     fontImage->width = fontImage->uploadWidth = width;
     fontImage->height = fontImage->uploadHeight = height;
 
     fontAtlasWidth = width;
     fontAtlasHeight = height;
 
-    GL_CheckErrors();
     return 1;
 }
 
@@ -148,18 +150,8 @@ static void RB_Font_renderUpdate(void *uptr, int *rect, const unsigned char *dat
     if (fontImage == NULL || w <= 0 || h <= 0)
         return;
 
-    // Upload the dirty sub-rect (DSA - no bind).  Pixel-unpack state is global
-    // and applies to DSA texture uploads.
-    qglPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    qglPixelStorei(GL_UNPACK_ROW_LENGTH, fontAtlasWidth);
-    qglPixelStorei(GL_UNPACK_SKIP_PIXELS, rect[0]);
-    qglPixelStorei(GL_UNPACK_SKIP_ROWS, rect[1]);
-    qglTextureSubImage2DEXT(fontImage->texnum, GL_TEXTURE_2D, 0, rect[0], rect[1], w, h, GL_RED, GL_UNSIGNED_BYTE, data);
-    qglPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    qglPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
-    qglPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
-    qglPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    GL_CheckErrors();
+    // [vk] Upload the dirty sub-rect; data is the whole atlas, so rows are fontAtlasWidth apart.
+    vk_image_upload(fontImage, 0, 0, rect[0], rect[1], w, h, GL_RED, GL_UNSIGNED_BYTE, fontAtlasWidth, data + (size_t)rect[1] * fontAtlasWidth + rect[0]);
 }
 
 static void RB_Font_renderDraw(void *uptr, const float *verts, const float *tcoords, const unsigned int *colors, int nverts) {

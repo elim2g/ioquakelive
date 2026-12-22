@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // tr_init.c -- functions that are not called every frame
 
 #include "tr_local.h"
+#include "vk_shaders.h"  // [vk]
 
 #include "tr_dsa.h"
 
@@ -252,41 +253,8 @@ static void InitOpenGL(void) {
     //		- r_gamma
     //
 
-    if (glConfig.vidWidth == 0) {
-        GLint temp;
-
-        GLimp_Init(qfalse);
-        GLimp_InitExtraExtensions();
-
-        glConfig.textureEnvAddAvailable = qtrue;
-
-        // OpenGL driver constants
-        qglGetIntegerv(GL_MAX_TEXTURE_SIZE, &temp);
-        glConfig.maxTextureSize = temp;
-
-        // stubbed or broken drivers may have reported 0...
-        if (glConfig.maxTextureSize <= 0) {
-            glConfig.maxTextureSize = 0;
-        }
-
-        qglGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &temp);
-        glConfig.numTextureUnits = temp;
-
-        qglGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &temp);
-        glRefConfig.maxVertexAttribs = temp;
-
-        // reserve 160 components for other uniforms
-        if (qglesMajorVersion) {
-            qglGetIntegerv(GL_MAX_VERTEX_UNIFORM_VECTORS, &temp);
-            temp *= 4;
-        } else {
-            qglGetIntegerv(GL_MAX_VERTEX_UNIFORM_COMPONENTS, &temp);
-        }
-        glRefConfig.glslMaxAnimatedBones = Com_Clamp(0, IQM_MAX_JOINTS, (temp - 160) / 16);
-        if (glRefConfig.glslMaxAnimatedBones < 12) {
-            glRefConfig.glslMaxAnimatedBones = 0;
-        }
-    }
+    // [vk] the window and device on first use, and the glConfig/glRefConfig they support
+    VK_InitRenderer();
 
     // check for GLSL function textureCubeLod()
     if (r_cubeMapping->integer && !QGL_VERSION_ATLEAST(3, 0)) {
@@ -999,10 +967,10 @@ void GL_SetDefaultState(void) {
 
     qglCullFace(GL_FRONT);
 
-    GL_BindNullTextures();
-
-    if (glRefConfig.framebufferObject)
-        GL_BindNullFramebuffers();
+    // [vk] nothing bound
+    vk_unbind_textures();
+    vk_bind_fbo(NULL);
+    glState.currentFBO = NULL;
 
     GL_TextureMode(r_textureMode->string);
 
@@ -1017,13 +985,9 @@ void GL_SetDefaultState(void) {
     glState.faceCulling = CT_TWO_SIDED;
     glState.faceCullFront = qtrue;
 
-    GL_BindNullProgram();
+    GLSL_BindProgram(NULL);
 
-    if (glRefConfig.vertexArrayObject)
-        qglBindVertexArray(0);
-
-    qglBindBuffer(GL_ARRAY_BUFFER, 0);
-    qglBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    vk_bind_vao(NULL);
     glState.currentVao = NULL;
     glState.vertexAttribsEnabled = 0;
 
@@ -1139,7 +1103,7 @@ GfxMemInfo_f
 void GfxMemInfo_f(void) {
     switch (glRefConfig.memInfo) {
         case MI_NONE: {
-            ri.Printf(PRINT_ALL, "No extension found for GPU memory info.\n");
+            VK_PrintMemInfo();  // [vk]
         } break;
         case MI_NVX: {
             int value;
@@ -1173,6 +1137,63 @@ void GfxMemInfo_f(void) {
             ri.Printf(PRINT_ALL, "RENDERBUFFER_FREE_MEMORY_ATI: %ikb total %ikb largest aux: %ikb total %ikb largest\n", value[0], value[1], value[2], value[3]);
         } break;
     }
+}
+
+/*
+===============
+R_PinShaderConfig
+
+[vk] The SPIR-V is built ahead of time for two sets of the cvars that choose
+shader permutations: "classic", Quake Live's look, and "pbr" when r_pbr is set.
+The build writes those values into the shader table (vk_shaderConfigCvars), and
+each cvar is pinned here to a private copy holding its value, without changing
+the cvar itself, which the GL renderer shares and archives. Quake Live has no
+HDR path, so r_hdr is pinned off as well.
+===============
+*/
+static void R_PinCvar(cvar_t* storage, cvar_t** io_var, const char* in_value) {
+    storage->name = (*io_var)->name;
+    storage->string = (char*)in_value;
+    storage->value = (float)atof(in_value);
+    storage->integer = atoi(in_value);
+    *io_var = storage;
+}
+
+static void R_PinShaderConfig(void) {
+    static const struct {
+        const char* name;
+        cvar_t** var;
+    } vars[] = {
+        {"r_normalMapping", &r_normalMapping},
+        {"r_specularMapping", &r_specularMapping},
+        {"r_deluxeMapping", &r_deluxeMapping},
+        {"r_cubeMapping", &r_cubeMapping},
+        {"r_parallaxMapping", &r_parallaxMapping},
+        {"r_glossType", &r_glossType},
+        {"r_cubemapSize", &r_cubemapSize},
+        {"r_deluxeSpecular", &r_deluxeSpecular},
+        {"r_sunlightMode", &r_sunlightMode},
+        {"r_dlightMode", &r_dlightMode},
+    };
+    static cvar_t pinned[ARRAY_LEN(vars) + 1];
+    const char* config = r_pbr->integer ? "pbr" : "classic";
+    int i, j, n = 0;
+
+    for (i = 0; i < vk_numShaderConfigCvars; i++) {
+        const vkShaderConfigCvar_t* pin = &vk_shaderConfigCvars[i];
+
+        if (strcmp(pin->config, config))
+            continue;
+
+        for (j = 0; j < ARRAY_LEN(vars) && strcmp(vars[j].name, pin->cvar); j++)
+            ;
+        if (j == ARRAY_LEN(vars))
+            ri.Error(ERR_FATAL, "R_PinShaderConfig: the shader table names %s, which isn't pinned here", pin->cvar);
+
+        R_PinCvar(&pinned[n++], vars[j].var, pin->value);
+    }
+
+    R_PinCvar(&pinned[n], &r_hdr, "0");
 }
 
 /*
@@ -1323,8 +1344,8 @@ void R_Register(void) {
     r_swapInterval = ri.Cvar_Get("r_swapInterval", "1",
                                  CVAR_ARCHIVE | CVAR_LATCH);
 #else
-    r_swapInterval = ri.Cvar_Get("r_swapInterval", "0",
-                                 CVAR_ARCHIVE | CVAR_LATCH);
+    // [QL] not latched: Quake Live applies it immediately (renderervk recreates the swapchain)
+    r_swapInterval = ri.Cvar_Get("r_swapInterval", "0", CVAR_ARCHIVE);
 #endif
     r_gamma = ri.Cvar_Get("r_gamma", "1", CVAR_ARCHIVE);
     r_facePlaneCull = ri.Cvar_Get("r_facePlaneCull", "1", CVAR_ARCHIVE);
@@ -1390,6 +1411,8 @@ void R_Register(void) {
 
     r_maxpolys = ri.Cvar_Get("r_maxpolys", va("%d", MAX_POLYS), 0);
     r_maxpolyverts = ri.Cvar_Get("r_maxpolyverts", va("%d", MAX_POLYVERTS), 0);
+
+    R_PinShaderConfig();
 
     // make sure all the commands added here are also
     // removed in R_Shutdown
@@ -1541,6 +1564,9 @@ void RE_Shutdown(qboolean destroyWindow) {
 
     if (tr.registered) {
         R_IssuePendingRenderCommands();
+        // [vk] a frame a Com_Error left half-recorded is submitted, unpresented,
+        // so what it holds is released and its image layouts stay true
+        VK_DiscardFrame();
         R_ShutDownQueries();
         if (glRefConfig.framebufferObject)
             FBO_Shutdown();
@@ -1553,7 +1579,7 @@ void RE_Shutdown(qboolean destroyWindow) {
 
     // shut down platform specific OpenGL stuff
     if (destroyWindow) {
-        GLimp_Shutdown();
+        VK_ShutdownRenderer(qtrue);
 
         Com_Memset(&glConfig, 0, sizeof(glConfig));
         Com_Memset(&glRefConfig, 0, sizeof(glRefConfig));
@@ -1577,9 +1603,7 @@ Touch all images to make sure they are resident
 */
 void RE_EndRegistration(void) {
     R_IssuePendingRenderCommands();
-    if (!ri.Sys_LowPhysicalMemory()) {
-        RB_ShowImages();
-    }
+    // [vk] no RB_ShowImages "touch": images are resident once created
 }
 
 /*
@@ -1603,6 +1627,12 @@ refexport_t* GetRefAPI(int apiVersion, refimport_t* rimp) {
     if (apiVersion != REF_API_VERSION) {
         ri.Printf(PRINT_ALL, "Mismatched REF_API_VERSION: expected %i, got %i\n",
                   REF_API_VERSION, apiVersion);
+        return NULL;
+    }
+
+    // [vk] no usable Vulkan device: the client falls back to its default renderer
+    ri.Cvar_Get("r_vkSimulateNoDevice", "0", CVAR_TEMP);
+    if (!vk_probe()) {
         return NULL;
     }
 

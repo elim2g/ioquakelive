@@ -112,14 +112,8 @@ void GL_TextureMode(const char* string) {
     gl_filter_min = modes[i].minimize;
     gl_filter_max = modes[i].maximize;
 
-    // change all the existing mipmap texture objects
-    for (i = 0; i < tr.numImages; i++) {
-        glt = tr.images[i];
-        if (glt->flags & IMGFLAG_MIPMAP && !(glt->flags & IMGFLAG_CUBEMAP)) {
-            qglTextureParameterfEXT(glt->texnum, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
-            qglTextureParameterfEXT(glt->texnum, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
-        }
-    }
+    // [vk] existing mipmapped images pick up the new filters at their next bind (vk_state.c)
+    (void)glt;
 }
 
 /*
@@ -1250,6 +1244,49 @@ void R_LightScaleTexture(byte* in, int inwidth, int inheight, qboolean only_gamm
 
 /*
 ================
+R_MipMapBox
+
+[vk] Operates in place, quartering the size of the texture: a 2x2 box filter
+on the stored values, as Quake Live's r_simpleMipMaps path and GL's
+glGenerateMipmap (renderergl2's path) both do.
+================
+*/
+static void R_MipMapBox(byte* in, int width, int height) {
+    int i, j;
+    byte* out;
+    int row;
+
+    if (width == 1 && height == 1)
+        return;
+
+    row = width * 4;
+    out = in;
+    width >>= 1;
+    height >>= 1;
+
+    if (width == 0 || height == 0) {
+        width += height;  // get largest
+        for (i = 0; i < width; i++, out += 4, in += 8) {
+            out[0] = (in[0] + in[4]) >> 1;
+            out[1] = (in[1] + in[5]) >> 1;
+            out[2] = (in[2] + in[6]) >> 1;
+            out[3] = (in[3] + in[7]) >> 1;
+        }
+        return;
+    }
+
+    for (i = 0; i < height; i++, in += row) {
+        for (j = 0; j < width; j++, out += 4, in += 8) {
+            out[0] = (in[0] + in[4] + in[row + 0] + in[row + 4]) >> 2;
+            out[1] = (in[1] + in[5] + in[row + 1] + in[row + 5]) >> 2;
+            out[2] = (in[2] + in[6] + in[row + 2] + in[row + 6]) >> 2;
+            out[3] = (in[3] + in[7] + in[row + 3] + in[row + 7]) >> 2;
+        }
+    }
+}
+
+/*
+================
 R_MipMapsRGB
 
 Operates in place, quartering the size of the texture
@@ -1808,7 +1845,7 @@ static void RawImage_UploadToRgtc2Texture(GLuint texture, int miplevel, int x, i
     }
 
     // FIXME: Won't work for x/y that aren't multiples of 4.
-    qglCompressedTextureSubImage2DEXT(texture, GL_TEXTURE_2D, miplevel, x, y, width, height, GL_COMPRESSED_RG_RGTC2, size, compressedData);
+    ri.Error(ERR_DROP, "RGTC compression isn't supported by the Vulkan renderer");  // [vk]
 
     ri.Hunk_FreeTempMemory(compressedData);
 }
@@ -1872,7 +1909,9 @@ static GLenum PixelDataFormatFromInternalFormat(GLenum internalFormat) {
     }
 }
 
-static void RawImage_UploadTexture(GLuint texture, byte* data, int x, int y, int width, int height, GLenum target, GLenum picFormat, GLenum dataFormat, GLenum dataType, int numMips, GLenum internalFormat, imgType_t type, imgFlags_t flags, qboolean subtexture) {
+static void RawImage_UploadTexture(image_t* image, byte* data, int x, int y, int width, int height, GLenum target, GLenum picFormat, GLenum dataFormat, GLenum dataType, int numMips, GLenum internalFormat, imgType_t type, imgFlags_t flags, qboolean subtexture) {
+    GLuint texture = image->texnum;
+    int face = (target == GL_TEXTURE_2D) ? 0 : (int)(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X);  // [vk] uploads name an image_t and face
     qboolean rgtc = internalFormat == GL_COMPRESSED_RG_RGTC2;
     qboolean rgba8 = picFormat == GL_RGBA8 || picFormat == GL_SRGB8_ALPHA8_EXT;
     qboolean rgba = rgba8 || picFormat == GL_RGBA16;
@@ -1891,7 +1930,7 @@ static void RawImage_UploadTexture(GLuint texture, byte* data, int x, int y, int
         size = CalculateMipSize(width, height, picFormat);
 
         if (!rgba) {
-            qglCompressedTextureSubImage2DEXT(texture, target, miplevel, x, y, width, height, picFormat, size, data);
+            vk_image_upload_compressed(image, face, miplevel, x, y, width, height, data, size);
         } else {
             if (rgba8 && miplevel != 0 && r_colorMipLevels->integer)
                 R_BlendOverTexture((byte*)data, width * height, mipBlendColors[miplevel]);
@@ -1900,20 +1939,18 @@ static void RawImage_UploadTexture(GLuint texture, byte* data, int x, int y, int
                 RawImage_UploadToRgtc2Texture(texture, miplevel, x, y, width, height, data);
             else if (formatBuffer) {
                 R_ConvertTextureFormat(data, width, height, dataFormat, dataType, formatBuffer);
-                qglTextureSubImage2DEXT(texture, target, miplevel, x, y, width, height, dataFormat, dataType, formatBuffer);
+                vk_image_upload(image, face, miplevel, x, y, width, height, dataFormat, dataType, 0, formatBuffer);
             } else
-                qglTextureSubImage2DEXT(texture, target, miplevel, x, y, width, height, dataFormat, dataType, data);
+                vk_image_upload(image, face, miplevel, x, y, width, height, dataFormat, dataType, 0, data);
         }
 
         if (!lastMip && numMips < 2) {
-            if (glRefConfig.framebufferObject) {
-                qglGenerateTextureMipmapEXT(texture, target);
-                break;
-            } else if (rgba8) {
+            // [vk] mipmaps are made on the CPU; Vulkan has no glGenerateMipmap
+            if (rgba8) {
                 if (type == IMGTYPE_NORMAL || type == IMGTYPE_NORMALHEIGHT)
                     R_MipMapNormalHeight(data, data, width, height, glRefConfig.swizzleNormalmap);
                 else
-                    R_MipMapsRGB(data, width, height);
+                    R_MipMapBox(data, width, height);
             }
         }
 
@@ -1984,7 +2021,7 @@ static void Upload32(byte* data, int x, int y, int width, int height, GLenum pic
     if (cubemap) {
         for (i = 0; i < 6; i++) {
             int w2 = width, h2 = height;
-            RawImage_UploadTexture(image->texnum, data, x, y, width, height, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, picFormat, dataFormat, dataType, numMips, internalFormat, type, flags, qfalse);
+            RawImage_UploadTexture(image, data, x, y, width, height, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, picFormat, dataFormat, dataType, numMips, internalFormat, type, flags, qfalse);
             for (c = numMips; c; c--) {
                 data += CalculateMipSize(w2, h2, picFormat);
                 w2 = MAX(1, w2 >> 1);
@@ -1992,7 +2029,7 @@ static void Upload32(byte* data, int x, int y, int width, int height, GLenum pic
             }
         }
     } else {
-        RawImage_UploadTexture(image->texnum, data, x, y, width, height, GL_TEXTURE_2D, picFormat, dataFormat, dataType, numMips, internalFormat, type, flags, qfalse);
+        RawImage_UploadTexture(image, data, x, y, width, height, GL_TEXTURE_2D, picFormat, dataFormat, dataType, numMips, internalFormat, type, flags, qfalse);
     }
 
     GL_CheckErrors();
@@ -2031,7 +2068,7 @@ image_t* R_CreateImage2(const char* name, byte* pic, int width, int height, GLen
     }
 
     image = tr.images[tr.numImages] = ri.Hunk_Alloc(sizeof(image_t), h_low);
-    qglGenTextures(1, &image->texnum);
+    image->texnum = 0;  // [vk] vk_image_alloc assigns the image slot
     tr.numImages++;
 
     image->type = type;
@@ -2127,19 +2164,24 @@ image_t* R_CreateImage2(const char* name, byte* pic, int width, int height, GLen
     miplevel = 0;
     do {
         lastMip = !mipmap || (mipWidth == 1 && mipHeight == 1);
-        if (cubemap) {
-            int i;
-
-            for (i = 0; i < 6; i++)
-                qglTextureImage2DEXT(image->texnum, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, miplevel, internalFormat, mipWidth, mipHeight, 0, dataFormat, dataType, NULL);
-        } else {
-            qglTextureImage2DEXT(image->texnum, GL_TEXTURE_2D, miplevel, internalFormat, mipWidth, mipHeight, 0, dataFormat, dataType, NULL);
-        }
-
         mipWidth = MAX(1, mipWidth >> 1);
         mipHeight = MAX(1, mipHeight >> 1);
         miplevel++;
     } while (!lastMip);
+
+    // [vk] the Vulkan image behind it
+    {
+        int vkFlags = 0;
+
+        if (cubemap)
+            vkFlags |= VK_IMAGE_CUBE;
+        if (dataFormat == GL_DEPTH_COMPONENT)
+            vkFlags |= VK_IMAGE_DEPTH_TARGET;
+        else if (!pic)
+            vkFlags |= VK_IMAGE_COLOR_TARGET;  // created without data: renderergl2 renders into these through FBOs
+
+        vk_image_alloc(image, width, height, miplevel, internalFormat, vkFlags);
+    }
 
     // Upload data.
     if (pic)
@@ -2148,37 +2190,9 @@ image_t* R_CreateImage2(const char* name, byte* pic, int width, int height, GLen
     if (resampledBuffer != NULL)
         ri.Hunk_FreeTempMemory(resampledBuffer);
 
-    // Set all necessary texture parameters.
-    qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_WRAP_S, glWrapClampMode);
-    qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_WRAP_T, glWrapClampMode);
-
-    if (cubemap)
-        qglTextureParameteriEXT(image->texnum, textureTarget, GL_TEXTURE_WRAP_R, glWrapClampMode);
-
-    if (textureFilterAnisotropic && !cubemap)
-        qglTextureParameteriEXT(image->texnum, textureTarget, GL_TEXTURE_MAX_ANISOTROPY_EXT,
-                                mipmap ? (GLint)Com_Clamp(1, maxAnisotropy, r_ext_max_anisotropy->integer) : 1);
-
-    switch (internalFormat) {
-        case GL_DEPTH_COMPONENT:
-        case GL_DEPTH_COMPONENT16_ARB:
-        case GL_DEPTH_COMPONENT24_ARB:
-        case GL_DEPTH_COMPONENT32_ARB:
-            // Fix for sampling depth buffer on old nVidia cards.
-            // from http://www.idevgames.com/forums/thread-4141-post-34844.html#pid34844
-            if (!QGL_VERSION_ATLEAST(3, 0)) {
-                qglTextureParameterfEXT(image->texnum, textureTarget, GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE);
-            }
-            qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            break;
-        default:
-            qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_MIN_FILTER, mipmap ? gl_filter_min : GL_LINEAR);
-            qglTextureParameterfEXT(image->texnum, textureTarget, GL_TEXTURE_MAG_FILTER, mipmap ? gl_filter_max : GL_LINEAR);
-            break;
-    }
-
-    GL_CheckErrors();
+    // [vk] wrap, filter and anisotropy come from the image flags when it is bound (vk_state.c)
+    (void)glWrapClampMode;
+    (void)textureTarget;
 
     hash = generateHashValue(name);
     image->next = hashTable[hash];
@@ -2734,8 +2748,7 @@ void R_CreateBuiltinImages(void) {
         if (r_sunlightMode->integer) {
             for (x = 0; x < 4; x++) {
                 tr.sunShadowDepthImage[x] = R_CreateImage(va("*sunshadowdepth%i", x), NULL, r_shadowMapSize->integer, r_shadowMapSize->integer, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_DEPTH_COMPONENT24);
-                qglTextureParameterfEXT(tr.sunShadowDepthImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
-                qglTextureParameterfEXT(tr.sunShadowDepthImage[x]->texnum, GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+                // [vk] depth comparison is sampler state; sun shadows need compare samplers (not yet supported)
             }
 
             tr.screenShadowImage = R_CreateImage("*screenShadow", NULL, width, height, IMGTYPE_COLORALPHA, IMGFLAG_NO_COMPRESSION | IMGFLAG_CLAMPTOEDGE, GL_RGBA8);
@@ -2839,13 +2852,13 @@ void R_DeleteTextures(void) {
     int i;
 
     for (i = 0; i < tr.numImages; i++) {
-        qglDeleteTextures(1, &tr.images[i]->texnum);
+        vk_image_free(tr.images[i]);  // [vk]
     }
     Com_Memset(tr.images, 0, sizeof(tr.images));
 
     tr.numImages = 0;
 
-    GL_BindNullTextures();
+    vk_unbind_textures();  // [vk]
 }
 
 /*

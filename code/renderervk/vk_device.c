@@ -7,6 +7,35 @@
 
 static cvar_t* r_vkDevice;
 
+/*
+ * VK_KHR_portability_subset's feature struct (MoltenVK). Recent Vulkan
+ * headers no longer carry the provisional extension, but MoltenVK still
+ * exposes it, and a device that does must have it enabled with the subset
+ * features chained in. The layout is the extension's fixed ABI.
+ */
+#define VK_PORTABILITY_SUBSET_NAME                   "VK_KHR_portability_subset"
+#define VK_STRUCTURE_TYPE_PORTABILITY_SUBSET_FEATURES ((VkStructureType)1000163000)
+
+typedef struct {
+    VkStructureType sType;
+    void*           pNext;
+    VkBool32        constantAlphaColorBlendFactors;
+    VkBool32        events;
+    VkBool32        imageViewFormatReinterpretation;
+    VkBool32        imageViewFormatSwizzle;  // the font atlas reads R8 as (1,1,1,R)
+    VkBool32        imageView2DOn3DImage;
+    VkBool32        multisampleArrayImage;
+    VkBool32        mutableComparisonSamplers;
+    VkBool32        pointPolygons;
+    VkBool32        samplerMipLodBias;
+    VkBool32        separateStencilMaskRef;
+    VkBool32        shaderSampleRateInterpolationFunctions;
+    VkBool32        tessellationIsolines;
+    VkBool32        tessellationPointMode;
+    VkBool32        triangleFans;
+    VkBool32        vertexAttributeAccessBeyondStride;
+} vkPortabilitySubsetFeatures_t;
+
 
 
 static qboolean vk_device_has_extension(VkPhysicalDevice in_device, const char* in_name) {
@@ -98,6 +127,18 @@ qboolean vk_device_supported(VkPhysicalDevice in_device, const char** out_reason
         return qfalse;
     }
 
+    // the shader compiler turns GLSL discard into one of these, depending on its version
+    if (!features13.shaderDemoteToHelperInvocation || !features13.shaderTerminateInvocation) {
+        *out_reason = "no shader demote/terminate invocation";
+        return qfalse;
+    }
+
+    // per-draw descriptors, the GL texture-unit model (core in Vulkan 1.4)
+    if (!vk_device_has_extension(in_device, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) {
+        *out_reason = "no push descriptors";
+        return qfalse;
+    }
+
     if (vk_find_queue_family(in_device) == UINT32_MAX) {
         *out_reason = vk.surface ? "no queue that can draw and present to the window" : "no graphics queue";
         return qfalse;
@@ -174,6 +215,9 @@ static VkPhysicalDevice vk_select_physical_device(void) {
 void vk_create_device(void) {
     VkPhysicalDeviceVulkan13Features features13 = {0};
     VkPhysicalDeviceFeatures2        features = {0};
+    VkPhysicalDeviceFeatures         supported;
+    vkPortabilitySubsetFeatures_t    subset = {0};
+    qboolean                         portability;
     VkDeviceQueueCreateInfo          queueInfo = {0};
     VkDeviceCreateInfo               info = {0};
     VmaVulkanFunctions               vmaFunctions = {0};
@@ -194,8 +238,10 @@ void vk_create_device(void) {
     vk.queueFamily = vk_find_queue_family(vk.physicalDevice);
 
     extensions[numExtensions++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-    if (vk_device_has_extension(vk.physicalDevice, "VK_KHR_portability_subset")) {
-        extensions[numExtensions++] = "VK_KHR_portability_subset";
+    extensions[numExtensions++] = VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME;
+    portability = vk_device_has_extension(vk.physicalDevice, VK_PORTABILITY_SUBSET_NAME);
+    if (portability) {
+        extensions[numExtensions++] = VK_PORTABILITY_SUBSET_NAME;
     }
 
     queueInfo.sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -203,11 +249,37 @@ void vk_create_device(void) {
     queueInfo.queueCount       = 1;
     queueInfo.pQueuePriorities = &priority;
 
-    features13.sType            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-    features13.dynamicRendering = VK_TRUE;
-    features13.synchronization2 = VK_TRUE;
-    features.sType              = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-    features.pNext              = &features13;
+    features13.sType                          = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    features13.dynamicRendering               = VK_TRUE;
+    features13.synchronization2               = VK_TRUE;
+    features13.shaderDemoteToHelperInvocation = VK_TRUE;
+    features13.shaderTerminateInvocation      = VK_TRUE;
+    features.sType                            = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    features.pNext                            = &features13;
+
+    // optional: used when present
+    vkGetPhysicalDeviceFeatures(vk.physicalDevice, &supported);
+    features.features.fillModeNonSolid   = supported.fillModeNonSolid;
+    features.features.samplerAnisotropy  = supported.samplerAnisotropy;
+    features.features.textureCompressionBC = supported.textureCompressionBC;
+    vk.fillModeNonSolid  = supported.fillModeNonSolid;
+    vk.samplerAnisotropy = supported.samplerAnisotropy;
+    vk.maxAnisotropy     = vk.deviceProperties.limits.maxSamplerAnisotropy;
+
+    // a portability device gets every subset feature it has
+    if (portability) {
+        VkPhysicalDeviceFeatures2 query = {0};
+
+        subset.sType = VK_STRUCTURE_TYPE_PORTABILITY_SUBSET_FEATURES;
+        query.sType  = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        query.pNext  = &subset;
+        vkGetPhysicalDeviceFeatures2(vk.physicalDevice, &query);
+        if (!subset.imageViewFormatSwizzle) {
+            ri.Printf(PRINT_WARNING, "Vulkan: the device can't swizzle image views; font text may draw as solid blocks\n");
+        }
+        subset.pNext     = features13.pNext;
+        features13.pNext = &subset;
+    }
 
     info.sType                   = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     info.pNext                   = &features;

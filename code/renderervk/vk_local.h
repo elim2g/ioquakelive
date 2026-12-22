@@ -1,8 +1,8 @@
 /*
- * vk_local.h -- Vulkan back end: instance, device, swapchain and frames.
+ * vk_local.h -- Vulkan internals shared by the vk_*.c files.
  *
- * Knows nothing about the Q3 front end; the front end drives it through the
- * functions declared here.
+ * The forked front end never includes this; it reaches Vulkan only through
+ * vk_state.h, which is written in the renderer's own types.
  */
 
 #ifndef VK_LOCAL_H
@@ -19,12 +19,16 @@
 
 #define VK_MAX_FRAMES_IN_FLIGHT   3
 #define VK_MAX_SWAPCHAIN_IMAGES   8
+#define VK_MAX_IMAGES             4096
+#define VK_MAX_BUFFERS            8192
 
 typedef struct {
     VkCommandPool   commandPool;
-    VkCommandBuffer commandBuffer;
+    VkCommandBuffer commandBuffer;  // the frame's rendering
+    VkCommandBuffer presentBuffer;  // the copy to the swapchain image, submitted after acquire
     VkFence         inFlight;       // signalled when this slot's last submit retires
     VkSemaphore     imageAcquired;  // signalled by vkAcquireNextImageKHR
+    uint64_t        frameNumber;    // the frame last submitted from this slot
 } vkFrame_t;
 
 typedef struct {
@@ -38,6 +42,11 @@ typedef struct {
     uint32_t                   queueFamily;  // graphics + present
     VkQueue                    queue;
     VmaAllocator               allocator;
+
+    // --- Optional device features we turned on ---
+    qboolean fillModeNonSolid;
+    qboolean samplerAnisotropy;
+    float    maxAnisotropy;
 
     // --- Swapchain ---
     VkSwapchainKHR   swapchain;
@@ -55,11 +64,92 @@ typedef struct {
     int       framesInFlight;
     int       frameIndex;
     uint32_t  imageIndex;
-    qboolean  frameStarted;  // an image was acquired and the command buffer is recording
+    qboolean  recording;       // the current slot's command buffer is open
+    uint64_t  frameNumber;     // the frame being recorded; frames are numbered from 1
+    uint64_t  completedFrame;  // every frame up to this one has retired on the GPU
 } vkState_t;
 
 extern vkState_t vk;
 extern refimport_t ri;
+
+// --- Images (vk_image.c) ---
+typedef struct {
+    qboolean              inUse;
+    VkImage               image;
+    VmaAllocation         allocation;
+    VkImageView           view;            // every mip and layer; a cube view for cubemaps
+    VkImageView           faceViews[6];    // single-face 2D views of a cube render target
+    VkFormat              format;
+    VkImageAspectFlags    aspect;
+    VkImageUsageFlags     usage;
+    uint32_t              width, height, mipLevels, layers;
+    qboolean              cube;
+    VkImageLayout         layout;          // layout after every command recorded so far
+} vkImage_t;
+
+extern vkImage_t vk_images[VK_MAX_IMAGES];
+
+int           vk_pipeline_count(void);
+void          vk_state_textures_changed(void);
+struct FBO_s;
+int           vk_fbo_color_slot(const struct FBO_s* in_fbo, int in_index);  // image slot of an attachment, or 0
+int           vk_fbo_depth_slot(const struct FBO_s* in_fbo);
+void          vk_image_init(void);
+void          vk_image_shutdown(void);
+int           vk_image_alloc_slot(void);
+void          vk_image_create_slot(int in_slot, uint32_t in_width, uint32_t in_height, uint32_t in_mips, uint32_t in_layers, qboolean in_cube, VkFormat in_format, VkImageUsageFlags in_usage, const VkComponentMapping* in_swizzle);
+void          vk_image_release_slot(int in_slot);
+void          vk_image_transition(VkCommandBuffer in_cmd, int in_slot, VkImageLayout in_newLayout);
+VkImageLayout vk_image_resting_layout(const vkImage_t* in_image);
+void          vk_image_generate_mips(VkCommandBuffer in_cmd, int in_slot);
+VkSampler     vk_image_sampler(int in_minFilter, int in_magFilter, qboolean in_clamp, float in_anisotropy, float in_maxLod);
+
+// --- Upload batches (vk_upload.c) ---
+void            vk_upload_init(void);
+void            vk_upload_shutdown(void);
+VkCommandBuffer vk_upload_cmd(void);
+void*           vk_upload_stage(VkDeviceSize in_size, VkDeviceSize in_align, VkBuffer* out_buffer, VkDeviceSize* out_offset);
+void            vk_upload_touch_image(int in_slot);
+void            vk_upload_submit(void);
+
+// --- Buffers and rings (vk_buffer.c) ---
+typedef struct {
+    qboolean      inUse;
+    VkBuffer      buffer;
+    VmaAllocation allocation;
+    VkDeviceSize  size;
+    void*         mapped;  // host-visible buffers only
+} vkBuffer_t;
+
+extern vkBuffer_t vk_buffers[VK_MAX_BUFFERS];
+
+void  vk_buffer_init(void);
+void  vk_buffer_shutdown(void);
+int   vk_buffer_create_static(const void* in_data, VkDeviceSize in_size, VkBufferUsageFlags in_usage);
+void  vk_buffer_release(int in_slot);
+void* vk_ring_alloc(VkDeviceSize in_size, VkDeviceSize in_align, VkBuffer* out_buffer, VkDeviceSize* out_offset);
+void  vk_ring_begin_frame(int in_slot);
+
+// --- Deferred destruction (vk_frame.c) ---
+typedef enum {
+    VK_DELETE_IMAGE_SLOT,
+    VK_DELETE_BUFFER_SLOT
+} vkDeleteType_t;
+
+void vk_defer_delete(vkDeleteType_t in_type, uint64_t in_handle);
+void vk_run_deletions(qboolean in_all);
+
+// --- Frames (vk_frame.c) ---
+void            vk_create_frames(int in_count);
+void            vk_destroy_frames(void);
+VkCommandBuffer vk_frame_cmd(void);
+qboolean        vk_frame_present(int in_sourceImageSlot);
+void            vk_frame_discard(void);
+void            vk_wait_idle(void);
+
+// --- State (vk_state.c) ---
+void vk_state_end_scope(void);
+void vk_state_frame_begun(void);
 
 // --- vk_instance.c ---
 qboolean    vk_probe(void);
@@ -72,18 +162,15 @@ const char* vk_result_string(VkResult in_result);
 // --- vk_device.c ---
 qboolean vk_device_supported(VkPhysicalDevice in_device, const char** out_reason);
 void     vk_create_device(void);
-void vk_destroy_device(void);
+void     vk_destroy_device(void);
 
 // --- vk_swapchain.c ---
 void vk_create_swapchain(int in_width, int in_height, qboolean in_vsync);
 void vk_destroy_swapchain(void);
 
-// --- vk_frame.c ---
-void vk_create_frames(int in_count);
-void vk_destroy_frames(void);
-void vk_begin_frame(const float in_clearColor[4]);
-void vk_end_frame(void);
-void vk_discard_frame(void);
+// --- helpers ---
+void vk_image_barrier(VkCommandBuffer in_cmd, VkImage in_image, VkImageAspectFlags in_aspect, uint32_t in_mips, uint32_t in_layers, VkImageLayout in_oldLayout, VkImageLayout in_newLayout, VkPipelineStageFlags2 in_srcStage, VkAccessFlags2 in_srcAccess, VkPipelineStageFlags2 in_dstStage, VkAccessFlags2 in_dstAccess);
+void vk_memory_barrier(VkCommandBuffer in_cmd, VkPipelineStageFlags2 in_srcStage, VkAccessFlags2 in_srcAccess, VkPipelineStageFlags2 in_dstStage, VkAccessFlags2 in_dstAccess);
 
 #define VK_CHECK(call)                                                                       \
     do {                                                                                     \

@@ -2451,4 +2451,7 @@ void RE_Get_Advertisements(int* num, float* verts, char shaders[][MAX_QPATH]);
 
 void R_ConvertTextureFormat(const byte* in, int width, int height, GLenum format, GLenum type, byte* out);
 
+// the GL layer, implemented on Vulkan
+#include "vk_state.h"
+
 #endif  // TR_LOCAL_H

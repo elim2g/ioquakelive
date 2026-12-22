@@ -38,20 +38,14 @@ static float s_flipMatrix[16] = {
 ** GL_BindToTMU
 */
 void GL_BindToTMU(image_t* image, int tmu) {
-    GLuint texture = (tmu == TB_COLORMAP) ? tr.defaultImage->texnum : 0;
-    GLenum target = GL_TEXTURE_2D;
-
     if (image) {
-        if (image->flags & IMGFLAG_CUBEMAP)
-            target = GL_TEXTURE_CUBE_MAP;
-
         image->frameUsed = tr.frameCount;
-        texture = image->texnum;
     } else {
         ri.Printf(PRINT_WARNING, "GL_BindToTMU: NULL image\n");
+        image = (tmu == TB_COLORMAP) ? tr.defaultImage : NULL;
     }
 
-    GL_BindMultiTexture(GL_TEXTURE0 + tmu, target, texture);
+    vk_bind_texture(tmu, image);  // [vk]
 }
 
 /*
@@ -661,51 +655,25 @@ void RE_StretchRaw(int x, int y, int w, int h, int cols, int rows, const byte* d
 }
 
 void RE_UploadCinematic(int w, int h, int cols, int rows, const byte* data, int client, qboolean dirty) {
-    byte* buffer;
-    GLuint texture;
+    image_t* image = tr.scratchImage[client];  // [vk] uploads go through the image_t
 
-    if (!tr.scratchImage[client]) {
+    if (!image) {
         ri.Printf(PRINT_WARNING, "RE_UploadCinematic: scratch images not initialized\n");
         return;
     }
 
-    texture = tr.scratchImage[client]->texnum;
+    // [vk] a new size is a new image; a dirty frame is uploaded over the old one
+    if (cols != image->width || rows != image->height) {
+        image->width = image->uploadWidth = cols;
+        image->height = image->uploadHeight = rows;
+        image->internalFormat = GL_RGBA8;
+        image->flags = (image->flags & ~IMGFLAG_MIPMAP) | IMGFLAG_CLAMPTOEDGE;
+        vk_image_alloc(image, cols, rows, 1, GL_RGBA8, 0);
+        dirty = qtrue;
+    }
 
-    // if the scratchImage isn't in the format we want, specify it as a new texture
-    if (cols != tr.scratchImage[client]->width || rows != tr.scratchImage[client]->height) {
-        tr.scratchImage[client]->width = tr.scratchImage[client]->uploadWidth = cols;
-        tr.scratchImage[client]->height = tr.scratchImage[client]->uploadHeight = rows;
-
-        if (qglesMajorVersion >= 1) {
-            buffer = ri.Hunk_AllocateTempMemory(3 * cols * rows);
-
-            R_ConvertTextureFormat(data, cols, rows, GL_RGB, GL_UNSIGNED_BYTE, buffer);
-            qglTextureImage2DEXT(texture, GL_TEXTURE_2D, 0, GL_RGB, cols, rows, 0, GL_RGB, GL_UNSIGNED_BYTE, buffer);
-
-            ri.Hunk_FreeTempMemory(buffer);
-        } else {
-            qglTextureImage2DEXT(texture, GL_TEXTURE_2D, 0, GL_RGB8, cols, rows, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-        }
-
-        qglTextureParameterfEXT(texture, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        qglTextureParameterfEXT(texture, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        qglTextureParameterfEXT(texture, GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        qglTextureParameterfEXT(texture, GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    } else {
-        if (dirty) {
-            // otherwise, just subimage upload it so that drivers can tell we are going to be changing
-            // it and don't try and do a texture compression
-            if (qglesMajorVersion >= 1) {
-                buffer = ri.Hunk_AllocateTempMemory(3 * cols * rows);
-
-                R_ConvertTextureFormat(data, cols, rows, GL_RGB, GL_UNSIGNED_BYTE, buffer);
-                qglTextureSubImage2DEXT(texture, GL_TEXTURE_2D, 0, 0, 0, cols, rows, GL_RGB, GL_UNSIGNED_BYTE, buffer);
-
-                ri.Hunk_FreeTempMemory(buffer);
-            } else {
-                qglTextureSubImage2DEXT(texture, GL_TEXTURE_2D, 0, 0, 0, cols, rows, GL_RGBA, GL_UNSIGNED_BYTE, data);
-            }
-        }
+    if (dirty) {
+        vk_image_upload(image, 0, 0, 0, 0, cols, rows, GL_RGBA, GL_UNSIGNED_BYTE, 0, data);
     }
 }
 
@@ -1299,23 +1267,10 @@ const void* RB_SwapBuffers(const void* data) {
         ri.Hunk_FreeTempMemory(stencilReadback);
     }
 
-    if (glRefConfig.framebufferObject) {
-        if (tr.msaaResolveFbo && r_hdr->integer) {
-            // Resolving an RGB16F MSAA FBO to the screen messes with the brightness, so resolve to an RGB16F FBO first
-            FBO_FastBlit(tr.renderFbo, NULL, tr.msaaResolveFbo, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-            FBO_FastBlit(tr.msaaResolveFbo, NULL, NULL, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        } else if (tr.renderFbo) {
-            FBO_FastBlit(tr.renderFbo, NULL, NULL, NULL, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        }
-    }
-
-    if (!glState.finishCalled) {
-        qglFinish();
-    }
-
     GLimp_LogComment("***************** RB_SwapBuffers *****************\n\n\n");
 
-    GLimp_EndFrame();
+    // [vk] submits the frame and copies tr.renderFbo to the window
+    VK_EndFrame();
 
     backEnd.projection2D = qfalse;
 
@@ -1413,7 +1368,8 @@ const void* RB_PostProcess(const void* data) {
             // and can't read from an MSAA dstFbo later.
             RB_ToneMap(srcFbo, srcBox, tr.screenScratchFbo, srcBox, autoExposure);
             FBO_FastBlit(tr.screenScratchFbo, srcBox, srcFbo, srcBox, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        } else if (r_cameraExposure->value != 0.0f) {
+        } else if (r_hdr->integer && r_cameraExposure->value != 0.0f) {
+            // [vk] renderFbo always exists here; renderergl2 only reaches this with r_hdr (or MSAA)
             vec4_t color;
 
             color[0] =
